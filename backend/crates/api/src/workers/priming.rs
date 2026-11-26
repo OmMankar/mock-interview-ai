@@ -101,13 +101,20 @@ impl PrimingWorker {
 
         tracing::info!(session_id=%session.id, tech_count, behavioral_count, "priming session");
 
+        // Both calls below send the same role/JD/resume as a cached prefix, so
+        // the rubric call reads it at the cache price instead of paying twice.
+        // They must stay sequential: a cache entry is readable only once the
+        // first call has written it.
+        let context =
+            prompts::candidate_context(&session.role_title, &session.jd_text, &session.resume_text);
+
         // 1. Generate technical questions.
         let tech_sys = prompts::tech_questions_system(tech_count);
-        let tech_user =
-            prompts::tech_questions_user(&session.jd_text, &session.resume_text, tech_count);
+        let tech_user = prompts::tech_questions_user(tech_count);
         let tech_completion = self
             .provider
-            .complete(
+            .complete_with_context(
+                &context,
                 &tech_sys,
                 &tech_user,
                 Budget::balanced(),
@@ -127,11 +134,11 @@ impl PrimingWorker {
 
         // 2. Generate the scoring rubric.
         let rubric_sys = prompts::rubric_system();
-        let rubric_user =
-            prompts::rubric_user(&session.jd_text, &session.resume_text, &session.role_title);
+        let rubric_user = prompts::rubric_user();
         let rubric_completion = self
             .provider
-            .complete(
+            .complete_with_context(
+                &context,
                 &rubric_sys,
                 &rubric_user,
                 Budget::rubric(),
@@ -169,6 +176,10 @@ impl PrimingWorker {
             latency_ms = tech_completion.latency_ms + rubric_completion.latency_ms,
             input_tokens = tech_completion.usage.input_tokens + rubric_completion.usage.input_tokens,
             output_tokens = tech_completion.usage.output_tokens + rubric_completion.usage.output_tokens,
+            // A zero read here with a non-zero write means the cache missed:
+            // the context differed between calls or was under the model's minimum.
+            cache_write_tokens = tech_completion.usage.cache_creation_input_tokens,
+            cache_read_tokens = rubric_completion.usage.cache_read_input_tokens,
             "session primed",
         );
 

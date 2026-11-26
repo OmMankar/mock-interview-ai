@@ -2,10 +2,10 @@
 //! can be traced back to a specific revision via `questions.generated_by` /
 //! `reports.prompt_version`.
 
-pub const TECH_QUESTIONS_PROMPT_VERSION: &str = "tech_questions.v2";
-pub const RUBRIC_PROMPT_VERSION: &str = "rubric.v1";
+pub const TECH_QUESTIONS_PROMPT_VERSION: &str = "tech_questions.v3";
+pub const RUBRIC_PROMPT_VERSION: &str = "rubric.v2";
 pub const SCORE_PROMPT_VERSION: &str = "score.v1";
-pub const FOLLOWUP_PROMPT_VERSION: &str = "followup.v1";
+pub const FOLLOWUP_PROMPT_VERSION: &str = "followup.v2";
 pub const GRADE_PROMPT_VERSION: &str = "grade.v1";
 pub const SUMMARY_PROMPT_VERSION: &str = "summary.v1";
 
@@ -36,17 +36,23 @@ Return ONLY a JSON array of question strings — no preamble, no markdown, no co
     )
 }
 
-pub fn tech_questions_user(jd_text: &str, resume_text: &str, tech_count: u16) -> String {
+/// Role, JD and resume, shared byte-for-byte by the tech-question and rubric
+/// calls so the second call reads them from the prompt cache. Keep it free of
+/// per-call text: any difference here turns the cache hit into a miss.
+pub fn candidate_context(role: &str, jd_text: &str, resume_text: &str) -> String {
     format!(
-        "<JOB_DESCRIPTION (PRIMARY, ~80% weight — source of truth for topics)>\n{jd}\n\
-</JOB_DESCRIPTION>\n\n\
-<CANDIDATE_RESUME (SECONDARY, ~20% weight — difficulty/seniority calibration only)>\n\
-{resume}\n</CANDIDATE_RESUME>\n\n\
-Generate {tech_count} concise technical interview questions, weighted ~80% from the JD and \
-~20% from the resume (resume used only for difficulty calibration). Do not ask about \
-resume-only technologies that are not in the JD.",
-        jd = jd_text,
-        resume = resume_text
+        "ROLE: {role}\n\n\
+<JOB_DESCRIPTION (PRIMARY — source of truth for topics)>\n{jd_text}\n</JOB_DESCRIPTION>\n\n\
+<CANDIDATE_RESUME (SECONDARY — difficulty/seniority calibration only)>\n{resume_text}\n\
+</CANDIDATE_RESUME>"
+    )
+}
+
+pub fn tech_questions_user(tech_count: u16) -> String {
+    format!(
+        "Generate {tech_count} concise technical interview questions for the candidate above, \
+weighted ~80% from the JD and ~20% from the resume (resume used only for difficulty \
+calibration). Do not ask about resume-only technologies that are not in the JD."
     )
 }
 
@@ -57,15 +63,8 @@ the candidate's background. The rubric will be shown to a downstream scorer."
         .to_string()
 }
 
-pub fn rubric_user(jd_text: &str, resume_text: &str, role: &str) -> String {
-    format!(
-        "ROLE: {role}\n\n<JOB_DESCRIPTION>\n{jd}\n</JOB_DESCRIPTION>\n\n\
-<CANDIDATE_RESUME>\n{resume}\n</CANDIDATE_RESUME>\n\n\
-Write a scoring rubric for evaluating this candidate's interview answers.",
-        role = role,
-        jd = jd_text,
-        resume = resume_text
-    )
+pub fn rubric_user() -> String {
+    "Write a scoring rubric for evaluating the candidate above's interview answers.".to_string()
 }
 
 pub fn score_system() -> String {
@@ -127,16 +126,18 @@ Return ONLY this JSON, no prose, no markdown, no code fences:\n\
         .to_string()
 }
 
+/// `rubric` is the ~150-word, candidate-specific rubric written at priming:
+/// shorter and more targeted than a JD excerpt.
 pub fn followup_user(
     role: &str,
-    jd_text: &str,
+    rubric: &str,
     primary_question: &str,
     answer_transcript: &str,
 ) -> String {
-    let jd_excerpt = if jd_text.len() > 1200 {
-        &jd_text[..1200]
+    let context = if rubric.trim().is_empty() {
+        String::new()
     } else {
-        jd_text
+        format!("<EVALUATION_RUBRIC>\n{rubric}\n</EVALUATION_RUBRIC>\n\n")
     };
     let answer = if answer_transcript.trim().is_empty() {
         "(no answer recorded)"
@@ -144,7 +145,7 @@ pub fn followup_user(
         answer_transcript
     };
     format!(
-        "ROLE: {role}\n\n<JOB_DESCRIPTION_EXCERPT>\n{jd_excerpt}\n</JOB_DESCRIPTION_EXCERPT>\n\n\
+        "ROLE: {role}\n\n{context}\
 The candidate was just asked:\nQ: {primary_question}\n\nThey answered:\nA: {answer}\n\n\
 Generate one tightly-targeted follow-up question."
     )
@@ -259,16 +260,23 @@ mod tests {
     }
 
     #[test]
-    fn tech_questions_user_orders_jd_first_with_weighting() {
-        let user = tech_questions_user("JD_BODY_MARKER", "RESUME_BODY_MARKER", 5);
-        let jd_pos = user.find("JD_BODY_MARKER").expect("JD marker present");
-        let resume_pos = user
+    fn candidate_context_orders_jd_before_resume() {
+        let ctx = candidate_context("ROLE_MARKER", "JD_BODY_MARKER", "RESUME_BODY_MARKER");
+        let jd_pos = ctx.find("JD_BODY_MARKER").expect("JD marker present");
+        let resume_pos = ctx
             .find("RESUME_BODY_MARKER")
             .expect("resume marker present");
 
         assert!(jd_pos < resume_pos, "JD block must precede resume block");
-        assert!(user.contains("JOB_DESCRIPTION"));
-        assert!(user.contains("CANDIDATE_RESUME"));
+        assert!(ctx.contains("ROLE_MARKER"));
+        assert!(ctx.contains("JOB_DESCRIPTION"));
+        assert!(ctx.contains("CANDIDATE_RESUME"));
+    }
+
+    #[test]
+    fn tech_questions_user_restates_weighting() {
+        let user = tech_questions_user(5);
+        assert!(user.contains('5'));
         assert!(
             user.contains("80%") && user.contains("20%"),
             "user prompt must restate the 80/20 weighting"
@@ -282,6 +290,6 @@ mod tests {
 
     #[test]
     fn tech_questions_prompt_version_bumped() {
-        assert_eq!(TECH_QUESTIONS_PROMPT_VERSION, "tech_questions.v2");
+        assert_eq!(TECH_QUESTIONS_PROMPT_VERSION, "tech_questions.v3");
     }
 }

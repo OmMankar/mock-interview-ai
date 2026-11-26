@@ -37,7 +37,7 @@ pub async fn generate_and_insert(
     let sys = prompts::followup_system();
     let user = prompts::followup_user(
         &inputs.role_title,
-        &inputs.jd_text,
+        &inputs.scoring_context,
         &inputs.primary_question_text,
         &inputs.answer_transcript,
     );

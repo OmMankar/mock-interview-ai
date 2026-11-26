@@ -235,18 +235,17 @@ pub struct FollowupInputs {
     pub primary_question_text: String,
     pub answer_transcript: String,
     pub role_title: String,
-    pub jd_text: String,
-    pub resume_text: String,
+    pub scoring_context: String,
 }
 
 pub async fn find_followup_inputs(
     pool: &PgPool,
     question_id: Uuid,
 ) -> Result<FollowupInputs, DbError> {
-    let row: Option<(Uuid, String, String, String, String, String)> = sqlx::query_as(
+    let row: Option<(Uuid, String, String, String, String)> = sqlx::query_as(
         r#"
         SELECT s.id, q.prompt_text, COALESCE(a.transcript_text, ''),
-               s.role_title, s.jd_text, s.resume_text
+               s.role_title, COALESCE(s.scoring_context, '')
         FROM questions q
         JOIN interview_sessions s ON s.id = q.session_id
         LEFT JOIN answers a ON a.question_id = q.id
@@ -262,8 +261,7 @@ pub async fn find_followup_inputs(
         primary_question_text: row.1,
         answer_transcript: row.2,
         role_title: row.3,
-        jd_text: row.4,
-        resume_text: row.5,
+        scoring_context: row.4,
     })
 }
 

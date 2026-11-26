@@ -19,7 +19,8 @@ pub const MAX_ROLE_TITLE_CHARS: usize = 160;
 pub const MIN_JD_WORDS: usize = 20;
 pub const MIN_RESUME_WORDS: usize = 30;
 pub const MAX_JD_BYTES: usize = 64 * 1024;
-pub const MAX_RESUME_BYTES: usize = 256 * 1024;
+// ~8k tokens: far above a real resume, stops a pasted dump from costing ~60k tokens per priming call.
+pub const MAX_RESUME_BYTES: usize = 32 * 1024;
 pub const MIN_INVITE_PASSWORD_CHARS: usize = 12;
 
 // ─── HR configuration policy ───────────────────────────────────────────────

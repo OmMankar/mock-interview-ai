@@ -11,8 +11,18 @@ export async function extractTextFromPDF(file) {
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const pageText = content.items.map(it => it.str).join(' ');
+    // Keep pdf.js line breaks (hasEOL) so the model sees the document's structure.
+    const pageText = content.items.map(it => it.str + (it.hasEOL ? '\n' : ' ')).join('');
     fullText += pageText + '\n\n';
   }
-  return fullText.trim();
+  return normalizeWhitespace(fullText);
+}
+
+// Collapse the space/blank-line runs pdf.js leaves behind: same text, fewer tokens.
+export function normalizeWhitespace(text) {
+  return text
+    .replace(/[ \t ]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }

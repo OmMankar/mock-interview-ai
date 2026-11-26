@@ -51,11 +51,44 @@ impl AiProvider for AnthropicProvider {
         budget: Budget,
         model: &str,
     ) -> Result<Completion, AiError> {
+        let system = vec![SystemBlock::text(system_prompt)];
+        self.send(system, user_message, budget, model).await
+    }
+
+    async fn complete_with_context(
+        &self,
+        shared_context: &str,
+        system_prompt: &str,
+        user_message: &str,
+        budget: Budget,
+        model: &str,
+    ) -> Result<Completion, AiError> {
+        // The shared context goes first and is marked cacheable, so a second
+        // call with the same context reads it at the cache price.
+        let system = vec![
+            SystemBlock {
+                cache_control: Some(CacheControl { kind: "ephemeral" }),
+                ..SystemBlock::text(shared_context)
+            },
+            SystemBlock::text(system_prompt),
+        ];
+        self.send(system, user_message, budget, model).await
+    }
+}
+
+impl AnthropicProvider {
+    async fn send(
+        &self,
+        system: Vec<SystemBlock<'_>>,
+        user_message: &str,
+        budget: Budget,
+        model: &str,
+    ) -> Result<Completion, AiError> {
         let req = MessagesRequest {
             model,
             max_tokens: budget.max_tokens,
             temperature: Some(budget.temperature),
-            system: system_prompt,
+            system,
             messages: vec![Message {
                 role: "user",
                 content: user_message,
@@ -108,6 +141,16 @@ impl AiProvider for AnthropicProvider {
         let usage = TokenUsage {
             input_tokens: parsed.usage.as_ref().map(|u| u.input_tokens).unwrap_or(0),
             output_tokens: parsed.usage.as_ref().map(|u| u.output_tokens).unwrap_or(0),
+            cache_creation_input_tokens: parsed
+                .usage
+                .as_ref()
+                .map(|u| u.cache_creation_input_tokens)
+                .unwrap_or(0),
+            cache_read_input_tokens: parsed
+                .usage
+                .as_ref()
+                .map(|u| u.cache_read_input_tokens)
+                .unwrap_or(0),
         };
 
         Ok(Completion {
@@ -125,8 +168,33 @@ struct MessagesRequest<'a> {
     max_tokens: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
-    system: &'a str,
+    system: Vec<SystemBlock<'a>>,
     messages: Vec<Message<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+struct SystemBlock<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_control: Option<CacheControl>,
+}
+
+impl<'a> SystemBlock<'a> {
+    fn text(text: &'a str) -> Self {
+        Self {
+            kind: "text",
+            text,
+            cache_control: None,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct CacheControl {
+    #[serde(rename = "type")]
+    kind: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -158,15 +226,18 @@ struct UsageBlock {
     input_tokens: u32,
     #[serde(default)]
     output_tokens: u32,
+    #[serde(default)]
+    cache_creation_input_tokens: u32,
+    #[serde(default)]
+    cache_read_input_tokens: u32,
 }
 
 fn truncate(s: &str, n: usize) -> String {
-    if s.len() <= n {
+    let head = crate::prefix_chars(s, n);
+    if head.len() == s.len() {
         s.to_string()
     } else {
-        let mut t = s[..n].to_string();
-        t.push('…');
-        t
+        format!("{head}…")
     }
 }
 
@@ -206,5 +277,35 @@ mod tests {
     fn passes_through_bare_json() {
         let raw = "  {\"a\":1}  ";
         assert_eq!(strip_json_envelope(raw), "{\"a\":1}");
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_shared_context_block_is_cacheable() {
+        let req = MessagesRequest {
+            model: "m",
+            max_tokens: 1,
+            temperature: None,
+            system: vec![
+                SystemBlock {
+                    cache_control: Some(CacheControl { kind: "ephemeral" }),
+                    ..SystemBlock::text("ctx")
+                },
+                SystemBlock::text("sys"),
+            ],
+            messages: vec![],
+        };
+        let v = serde_json::to_value(&req).unwrap();
+        assert_eq!(
+            v["system"],
+            serde_json::json!([
+                {"type": "text", "text": "ctx", "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": "sys"}
+            ])
+        );
     }
 }

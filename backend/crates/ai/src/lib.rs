@@ -59,6 +59,8 @@ impl Budget {
 pub struct TokenUsage {
     pub input_tokens: u32,
     pub output_tokens: u32,
+    pub cache_creation_input_tokens: u32,
+    pub cache_read_input_tokens: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -85,12 +87,42 @@ pub trait AiProvider: Send + Sync {
         budget: Budget,
         model: &str,
     ) -> Result<Completion, AiError>;
+
+    /// Like [`AiProvider::complete`], but `shared_context` is sent ahead of the
+    /// system prompt as a cacheable prefix. Calls that pass the same context
+    /// back to back pay full price for it only once.
+    async fn complete_with_context(
+        &self,
+        shared_context: &str,
+        system_prompt: &str,
+        user_message: &str,
+        budget: Budget,
+        model: &str,
+    ) -> Result<Completion, AiError>;
+}
+
+/// The first `max_chars` characters of `s`. Never splits a UTF-8 character,
+/// unlike byte slicing (`&s[..n]`), which panics mid-character.
+pub fn prefix_chars(s: &str, max_chars: usize) -> &str {
+    s.char_indices().nth(max_chars).map_or(s, |(i, _)| &s[..i])
 }
 
 /// Convenience helper for JSON-typed callers.
 pub fn parse_json<T: DeserializeOwned>(text: &str) -> Result<T, AiError> {
     serde_json::from_str::<T>(text).map_err(|e| {
-        let preview = if text.len() > 400 { &text[..400] } else { text };
+        let preview = prefix_chars(text, 400);
         AiError::InvalidJson(format!("{e}; payload={preview}"))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prefix_chars;
+
+    #[test]
+    fn prefix_chars_never_splits_a_character() {
+        assert_eq!(prefix_chars("héllo", 2), "hé");
+        assert_eq!(prefix_chars("🚀🚀", 1), "🚀");
+        assert_eq!(prefix_chars("abc", 10), "abc");
+    }
 }
