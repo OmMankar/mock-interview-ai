@@ -5,7 +5,7 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 
-use crate::{AiError, AiProvider, Budget, Completion, TokenUsage};
+use crate::{AiError, AiProvider, Budget, Completion, TokenUsage, Tool, ToolCall};
 
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
@@ -44,6 +44,23 @@ impl AiProvider for AnthropicProvider {
         "anthropic"
     }
 
+    async fn choose_tool(
+        &self,
+        system: &str,
+        user: &str,
+        tools: &[Tool],
+        budget: Budget,
+        model: &str,
+    ) -> Result<ToolCall, AiError> {
+        let request = serde_json::json!({
+            "model": model, "max_tokens": budget.max_tokens, "temperature": budget.temperature,
+            "system": system, "messages": [{"role":"user","content":user}],
+            "tools": tools, "tool_choice":{"type":"any","disable_parallel_tool_use":true}
+        });
+        let response = self.post(&request, budget).await?;
+        response.single_tool(tools)
+    }
+
     async fn complete(
         &self,
         system_prompt: &str,
@@ -77,6 +94,42 @@ impl AiProvider for AnthropicProvider {
 }
 
 impl AnthropicProvider {
+    async fn post(
+        &self,
+        req: &impl Serialize,
+        budget: Budget,
+    ) -> Result<MessagesResponse, AiError> {
+        let pending = self
+            .http
+            .post(&self.base_url)
+            .header("x-api-key", &self.api_key)
+            .header("anthropic-version", ANTHROPIC_VERSION)
+            .header("content-type", "application/json")
+            .timeout(budget.timeout)
+            .json(req)
+            .send();
+
+        let resp = timeout(budget.timeout, pending)
+            .await
+            .map_err(|_| AiError::Timeout(budget.timeout))??;
+        let status = resp.status();
+        let body_text = resp.text().await?;
+
+        if !status.is_success() {
+            return Err(AiError::ProviderStatus {
+                status: status.as_u16(),
+                body: truncate(&body_text, 800),
+            });
+        }
+        if status == StatusCode::NO_CONTENT {
+            return Err(AiError::EmptyResponse);
+        }
+
+        serde_json::from_str(&body_text).map_err(|e| {
+            AiError::InvalidJson(format!("envelope: {e}; body={}", truncate(&body_text, 400)))
+        })
+    }
+
     async fn send(
         &self,
         system: Vec<SystemBlock<'_>>,
@@ -96,35 +149,8 @@ impl AnthropicProvider {
         };
 
         let started = Instant::now();
-        let pending = self
-            .http
-            .post(&self.base_url)
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", ANTHROPIC_VERSION)
-            .header("content-type", "application/json")
-            .json(&req)
-            .send();
-
-        let resp = timeout(budget.timeout, pending)
-            .await
-            .map_err(|_| AiError::Timeout(budget.timeout))??;
-        let status = resp.status();
-        let body_text = resp.text().await?;
+        let parsed = self.post(&req, budget).await?;
         let elapsed = started.elapsed();
-
-        if !status.is_success() {
-            return Err(AiError::ProviderStatus {
-                status: status.as_u16(),
-                body: truncate(&body_text, 800),
-            });
-        }
-        if status == StatusCode::NO_CONTENT {
-            return Err(AiError::EmptyResponse);
-        }
-
-        let parsed: MessagesResponse = serde_json::from_str(&body_text).map_err(|e| {
-            AiError::InvalidJson(format!("envelope: {e}; body={}", truncate(&body_text, 400)))
-        })?;
         let text_full = parsed
             .content
             .into_iter()
@@ -205,6 +231,7 @@ struct Message<'a> {
 
 #[derive(Debug, Deserialize)]
 struct MessagesResponse {
+    stop_reason: Option<String>,
     #[serde(default)]
     model: Option<String>,
     content: Vec<ContentBlock>,
@@ -214,6 +241,8 @@ struct MessagesResponse {
 
 #[derive(Debug, Deserialize)]
 struct ContentBlock {
+    name: Option<String>,
+    input: Option<serde_json::Value>,
     #[serde(rename = "type")]
     kind: String,
     #[serde(default)]
@@ -263,6 +292,29 @@ pub(crate) fn strip_json_envelope(raw: &str) -> &str {
     trimmed
 }
 
+impl MessagesResponse {
+    fn single_tool(self, tools: &[Tool]) -> Result<ToolCall, AiError> {
+        let mut calls = self.content.into_iter().filter(|b| b.kind == "tool_use");
+        if let (
+            Some("tool_use"),
+            Some(ContentBlock {
+                name: Some(name),
+                input: Some(input),
+                ..
+            }),
+            None,
+        ) = (self.stop_reason.as_deref(), calls.next(), calls.next())
+        {
+            if tools.iter().any(|t| t.name == name) && input.is_object() {
+                return Ok(ToolCall { name, input });
+            }
+        }
+        Err(AiError::InvalidJson(
+            "expected one allowed tool call".into(),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::strip_json_envelope;
@@ -308,4 +360,34 @@ mod cache_tests {
             ])
         );
     }
+}
+
+#[test]
+fn requires_one_complete_allowed_action() {
+    use serde_json::json;
+    let tools = [Tool {
+        name: "probe",
+        description: "Ask",
+        input_schema: json!({}),
+    }];
+    let parse = |reason: &str, content| {
+        serde_json::from_value::<MessagesResponse>(json!({"stop_reason":reason,"content":content}))
+            .unwrap()
+            .single_tool(&tools)
+    };
+    let call = json!({"type":"tool_use","id":"a","name":"probe","input":{"question":"Why?"}});
+    assert_eq!(
+        parse("tool_use", json!([{"type":"text","text":"ok"},call]))
+            .unwrap()
+            .input["question"],
+        "Why?"
+    );
+    assert!(parse("max_tokens", json!([call])).is_err());
+    assert!(parse("tool_use", json!([call, call])).is_err());
+    assert!(parse("tool_use", json!([])).is_err());
+    assert!(parse(
+        "tool_use",
+        json!([{"type":"tool_use","name":"other","input":{}}])
+    )
+    .is_err());
 }
