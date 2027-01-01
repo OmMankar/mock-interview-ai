@@ -71,11 +71,34 @@ pub struct Completion {
     pub latency_ms: u32,
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct Tool {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub input_schema: serde_json::Value,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct ToolCall {
+    pub name: String,
+    pub input: serde_json::Value,
+}
+
 /// `AiProvider` is a `dyn`-compatible trait so the API can hold it behind
 /// `Arc<dyn AiProvider>`. Callers parse JSON via [`parse_json`] separately.
 #[async_trait]
 pub trait AiProvider: Send + Sync {
     fn id(&self) -> &'static str;
+
+    /// Select one terminal action. The caller validates arguments and executes it.
+    async fn choose_tool(
+        &self,
+        system: &str,
+        user: &str,
+        tools: &[Tool],
+        budget: Budget,
+        model: &str,
+    ) -> Result<ToolCall, AiError>;
 
     /// Generate a completion. `text` is the raw model output with any JSON
     /// fences already stripped by the provider impl, so it can be passed
