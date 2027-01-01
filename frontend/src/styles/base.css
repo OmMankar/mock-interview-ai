@@ -1,1 +1,19 @@
-body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: linear-gradient(135deg, #f5f7fb 0%, #e8edf5 100%); min-height: 100vh; }
+:root {
+  --accent: #4338ca;
+  --canvas: #fafaf7;
+  --ink: #191b3f;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+  min-height: 100vh;
+  overflow-wrap: anywhere;
+}
+h2, h3 { text-wrap: balance; letter-spacing: -.02em; }
+button:enabled, summary { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+nav a { padding-block: 10px; border-bottom: 2px solid transparent; }
+nav a:hover, nav a[aria-current] { color: var(--accent); border-color: currentColor; }
+dialog::backdrop { background: rgb(15 23 42 / 50%); }

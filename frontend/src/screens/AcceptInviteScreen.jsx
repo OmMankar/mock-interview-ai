@@ -59,41 +59,47 @@ export function AcceptInviteScreen() {
     <div className="card p-8 max-w-md mx-auto">
       <h2 className="text-2xl font-bold mb-4">Set up your account</h2>
       <p className="text-sm text-gray-600 mb-4">Choose a password to finish accepting your invite.</p>
-      <div className="mb-4">
-        <label className="block text-sm font-semibold mb-2">Invite token</label>
-        <input
-          type="text"
-          className="input"
-          placeholder="Paste the token from your invite email"
-          autoComplete="off"
-          readOnly={!!urlToken}
-          value={token}
-          onChange={e => setToken(e.target.value)}
-        />
-      </div>
-      <div className="mb-4">
-        <label className="block text-sm font-semibold mb-2">New Password</label>
-        <input
-          type="password"
-          className="input"
-          autoComplete="new-password"
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-        />
-        <p className="text-xs text-gray-500 mt-1">Minimum {MIN_INVITE_PASSWORD_CHARS} characters.</p>
-      </div>
-      <div className="mb-4">
-        <label className="block text-sm font-semibold mb-2">Confirm Password</label>
-        <input
-          type="password"
-          className="input"
-          autoComplete="new-password"
-          value={confirmPassword}
-          onChange={e => setConfirmPassword(e.target.value)}
-        />
-      </div>
-      <button className="btn-primary w-full" disabled={busy} onClick={handleSubmit}>Accept invite</button>
-      {error && <p className="text-sm text-red-600 mt-3">{error}</p>}
+      <form onSubmit={event => { event.preventDefault(); if (!busy) handleSubmit(); }}>
+        <div className="mb-4">
+          <label htmlFor="token" className="block text-sm font-semibold mb-2">Invite token</label>
+          <input id="token" name="token"
+            type={urlToken ? "password" : "text"}
+            className="input"
+            placeholder="Paste the token from your invite email"
+            autoComplete="off"
+            readOnly={!!urlToken}
+            value={token}
+            onChange={e => setToken(e.target.value)}
+          />
+        </div>
+        <div className="mb-4">
+          <label htmlFor="newPassword" className="block text-sm font-semibold mb-2">New Password</label>
+          <input id="newPassword" name="newPassword"
+            type="password"
+            className="input"
+            autoComplete="new-password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+          />
+          <p className="text-sm text-slate-600 mt-1" role="status">
+            {password.length >= MIN_INVITE_PASSWORD_CHARS ? '✓ Length requirement met' : `Use at least ${MIN_INVITE_PASSWORD_CHARS} characters.`}</p>
+        </div>
+        <div className="mb-4">
+          <label htmlFor="confirmPassword" className="block text-sm font-semibold mb-2">Confirm Password</label>
+          <input id="confirmPassword" name="confirmPassword"
+            type="password"
+            className="input"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={e => setConfirmPassword(e.target.value)}
+          />
+          {confirmPassword && <p role="status" className={password === confirmPassword ? 'text-sm text-green-700' : 'text-sm text-amber-800'}>
+            {password === confirmPassword ? 'Passwords match' : 'Passwords do not match yet'}
+          </p>}
+        </div>
+        <button className="btn-primary w-full" disabled={busy || success} type="submit">{busy ? "Setting up…" : "Accept invite"}</button>
+      </form>
+      {error && <p role="alert" className="text-sm text-red-600 mt-3">{error}</p>}
       {success && <p className="text-sm text-green-600 mt-3">✓ Account set up — redirecting to sign in…</p>}
       <button
         type="button"

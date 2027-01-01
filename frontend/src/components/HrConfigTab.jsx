@@ -36,6 +36,8 @@ export function HrConfigTab() {
     voiceName: config.voiceName || '',
     answerTimeLimitMs: config.answerTimeLimitMs || envNumber('ANSWER_TIME_LIMIT_MS'),
   }));
+  const editorRef = useRef(null);
+  const [saveAttempted, setSaveAttempted] = useState(false);
   const [bankText, setBankText] = useState(config.nonTechBank || '');
   const [sectionInput, setSectionInput] = useState(DEFAULT_NON_TECH_SECTION);
   const [activeSection, setActiveSection] = useState('');
@@ -66,6 +68,7 @@ export function HrConfigTab() {
   }
 
   const loadFromConfig = useCallback(() => {
+    setSaveAttempted(false);
     setForm({
       hrEmail: config.hrEmail || '',
       techCount: config.techCount,
@@ -92,6 +95,12 @@ export function HrConfigTab() {
   }, [loadFromConfig, configStatus, hasSavedConfig, editorVisible]);
 
   async function handleSave() {
+    setSaveAttempted(true);
+    const invalid = editorRef.current?.querySelector('input:invalid');
+    if (invalid) {
+      invalid.reportValidity();
+      return;
+    }
     const hrEmail = form.hrEmail.trim();
     if (!hrEmail) {
       toast.warning('Please enter the report recipient email in HR Configuration.');
@@ -209,7 +218,7 @@ export function HrConfigTab() {
 
   return (
     <div>
-      <h2 className="text-xl font-bold mb-4">HR Configuration</h2>
+      <h2 className="text-xl font-bold mb-4">Interview settings</h2>
       <p className="text-sm text-gray-600 mb-4">
         Configure report delivery, question counts, behavioral sections, pass threshold, answer
         timing, and interviewer voice. These HR settings are saved to your account and reused for
@@ -225,6 +234,7 @@ export function HrConfigTab() {
         </p>
       )}
 
+      {saveStatus && <p role="status" className="mb-4 text-green-700">Settings saved to your account.</p>}
       {hasSavedConfig && (
         <div className="mb-6 p-4 bg-indigo-50 border border-indigo-100 rounded-lg">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -234,7 +244,6 @@ export function HrConfigTab() {
                 {[
                   config.hrEmail || 'No email set',
                   `${config.techCount} technical`,
-                  `${summarySections.length} behavioral`,
                   `${summarySections.length} behavioral ${summarySections.length === 1 ? 'section' : 'sections'}`,
                   `${config.passThreshold}% pass threshold`,
                   `${Math.ceil((config.answerTimeLimitMs || envNumber('ANSWER_TIME_LIMIT_MS')) / 1000)}s answer limit`,
@@ -263,14 +272,15 @@ export function HrConfigTab() {
       )}
 
       {editorVisible && (
-        <div>
+        <div ref={editorRef} className="config-editor">
+          <h3>Report delivery</h3>
           <div className="mb-6">
-            <label className="block text-sm font-semibold mb-2">
+            <label htmlFor="recipient" className="block text-sm font-semibold mb-2">
               Report Recipient Email <span className="text-red-500">*</span>
             </label>
-            <input
+            <input id="recipient" name="recipient"
               ref={emailRef}
-              type="email"
+              type="email" required
               className="input"
               placeholder="hr@yourcompany.com"
               value={form.hrEmail}
@@ -281,11 +291,12 @@ export function HrConfigTab() {
             </p>
           </div>
 
+          <h3>Question selection</h3>
           <div className="mb-6">
             <div>
-              <label className="block text-sm font-semibold mb-2">Number of Technical Questions</label>
-              <input
-                type="number" min="3" max="10" className="input"
+              <label htmlFor="technicalCount" className="block text-sm font-semibold mb-2">Number of Technical Questions</label>
+              <input id="technicalCount" name="technicalCount"
+                type="number" required min="3" max="10" className="input"
                 value={form.techCount}
                 onChange={e => setField('techCount', e.target.value)}
               />
@@ -293,14 +304,14 @@ export function HrConfigTab() {
           </div>
 
           <div className="mb-6">
-            <label className="block text-sm font-semibold mb-2">Non-Technical (Behavioral) Question Bank</label>
+            <h4 className="text-sm font-semibold mb-2">Behavioral question bank</h4>
             <p className="text-xs text-gray-500 mb-2">
-              Group questions under category headers (lines starting with <code>##</code>). The
+              Add a section and enter at least one question. The
               interview asks <strong>one random question from each populated section</strong>, so
               the behavioral question count is {behavioralCount}.
             </p>
             <div className="mb-3 p-4 bg-gray-50 border border-gray-200 rounded-lg">
-              {(validation.errors.length > 0 || validation.warnings.length > 0) && (
+              {(saveAttempted || bankText.trim()) && (validation.errors.length > 0 || validation.warnings.length > 0) && (
                 <div className="mb-4 space-y-2">
                   {validation.errors.map(message => (
                     <div key={message} className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
@@ -316,9 +327,9 @@ export function HrConfigTab() {
               )}
 
               <div className="mb-4">
-                <label className="block text-xs font-semibold text-gray-600 mb-1">Section</label>
+                <label htmlFor="section" className="block text-xs font-semibold text-gray-600 mb-1">Section</label>
                 <div className="flex flex-col md:flex-row gap-2">
-                  <input
+                  <input id="section" name="section"
                     className="input"
                     placeholder="Role Fit & Work Preferences"
                     value={sectionInput}
@@ -383,10 +394,10 @@ export function HrConfigTab() {
                 <div>
                   {questionsEditorVisible ? (
                     <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1">
+                      <label htmlFor="questions" className="block text-xs font-semibold text-gray-600 mb-1">
                         Questions for {activeSection}
                       </label>
-                      <textarea
+                      <textarea id="questions" name="questions"
                         ref={questionsRef}
                         className="textarea"
                         rows={8}
@@ -412,10 +423,11 @@ export function HrConfigTab() {
             </div>
           </div>
 
+          <h3>Scoring, timing and voice</h3>
           <div className="mb-6">
-            <label className="block text-sm font-semibold mb-2">Passing Threshold (%)</label>
-            <input
-              type="number" min="50" max="100" className="input w-32"
+            <label htmlFor="threshold" className="block text-sm font-semibold mb-2">Passing Threshold (%)</label>
+            <input id="threshold" name="threshold"
+              type="number" required min="50" max="100" className="input w-32"
               value={form.passThreshold}
               onChange={e => setField('passThreshold', e.target.value)}
             />
@@ -425,11 +437,11 @@ export function HrConfigTab() {
           </div>
 
           <div className="mb-6">
-            <label className="block text-sm font-semibold mb-2">Answer Time Limit (seconds)</label>
-            <input
-              type="number" min="30" max="600" step="15" className="input w-32"
-              value={Math.ceil((Number(form.answerTimeLimitMs) || envNumber('ANSWER_TIME_LIMIT_MS')) / 1000)}
-              onChange={e => setField('answerTimeLimitMs', (parseInt(e.target.value, 10) || 180) * 1000)}
+            <label htmlFor="timeLimit" className="block text-sm font-semibold mb-2">Answer Time Limit (seconds)</label>
+            <input id="timeLimit" name="timeLimit"
+              type="number" required min="30" max="600" step="15" className="input w-32"
+              value={form.answerTimeLimitMs === '' ? '' : Math.ceil(form.answerTimeLimitMs / 1000)}
+              onChange={e => setField('answerTimeLimitMs', e.target.value === '' ? '' : Number(e.target.value) * 1000)}
             />
             <p className="text-xs text-gray-500 mt-1">
               Each question auto-submits when this time runs out.
@@ -437,8 +449,8 @@ export function HrConfigTab() {
           </div>
 
           <div className="mb-6">
-            <label className="block text-sm font-semibold mb-2">Interviewer Voice</label>
-            <select
+            <label htmlFor="voice" className="block text-sm font-semibold mb-2">Interviewer Voice</label>
+            <select id="voice" name="voice"
               className="input"
               value={selectValue}
               onChange={e => setField('voiceName', e.target.value)}
@@ -452,7 +464,7 @@ export function HrConfigTab() {
               ))}
             </select>
             <button className="text-xs text-indigo-600 underline mt-1" onClick={() => testVoice()}>
-              🔊 Test voice
+              Test voice
             </button>
           </div>
 
@@ -460,7 +472,7 @@ export function HrConfigTab() {
             <button
               className="btn-primary"
               onClick={handleSave}
-              disabled={validation.errors.length > 0 || saving}
+              disabled={saving}
             >
               {saving ? 'Saving…' : 'Save Configuration'}
             </button>
@@ -473,7 +485,6 @@ export function HrConfigTab() {
                 Cancel
               </button>
             )}
-            {saveStatus && <span className="text-sm text-green-600">✓ Saved to your account</span>}
           </div>
         </div>
       )}

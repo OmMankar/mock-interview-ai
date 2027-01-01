@@ -33,8 +33,12 @@ export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
 
   const [isListening, setIsListening] = useState(false);
 
+  // Invalidate pending permission and worklet requests when the question ends.
+  const captureId = useRef(0);
   const teardown = useCallback(() => {
+    captureId.current++;
     try { nodeRef.current?.port?.close?.(); } catch { /* ignore */ }
+    captureId.current++;
     try { nodeRef.current?.disconnect(); } catch { /* ignore */ }
     try { sourceRef.current?.disconnect(); } catch { /* ignore */ }
     try { streamRef.current?.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
@@ -46,7 +50,7 @@ export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
   }, []);
 
   const stop = useCallback(() => {
-    if (!listeningRef.current) return;
+    if (!listeningRef.current) { teardown(); return; }
     listeningRef.current = false;
     setIsListening(false);
     teardown();
@@ -56,8 +60,13 @@ export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
   const start = useCallback(async () => {
     if (listeningRef.current) return;
     if (!supported) { onErrorRef.current?.('unsupported'); return; }
+    const id = ++captureId.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (id !== captureId.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       streamRef.current = stream;
 
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -67,7 +76,9 @@ export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
       ctxRef.current = ctx;
       if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { /* ignore */ } }
 
+      if (id !== captureId.current) return;
       await ctx.audioWorklet.addModule(ENV.STT_WORKLET_URL);
+      if (id !== captureId.current) return;
       const source = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, 'pcm-processor', {
         processorOptions: {
@@ -85,6 +96,7 @@ export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
       setIsListening(true);
       onStartRef.current?.();
     } catch (err) {
+      if (id !== captureId.current) return;
       teardown();
       const name = err?.name;
       if (name === 'NotAllowedError' || name === 'SecurityError') onErrorRef.current?.('not-allowed');

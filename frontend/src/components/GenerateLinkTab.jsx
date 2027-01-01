@@ -28,10 +28,14 @@ function validateDocumentText(text, label, minWords) {
   return '';
 }
 
-export function GenerateLinkTab() {
-  const { configStatus, hasSavedConfig } = useAppState();
+export function GenerateLinkTab({ onConfigure }) {
+  const { config, configStatus, hasSavedConfig } = useAppState();
   const toast = useToast();
   const configLoading = configStatus === 'loading' || configStatus === 'idle';
+  const [step, setStep] = useState(0);
+  const [reading, setReading] = useState(0);
+  const [error, setError] = useState('');
+  const heading = useRef(null);
   const linkRef = useRef(null);
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
@@ -41,26 +45,41 @@ export function GenerateLinkTab() {
   const [linkValue, setLinkValue] = useState('');
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [copyLabel, setCopyLabel] = useState('📋 Copy URL');
+  const [copyLabel, setCopyLabel] = useState('Copy link');
 
-  async function handleGenerate() {
+  function editField(setValue, value) {
+    setError('');
+    setShowBox(false);
+    setCopyLabel('Copy link');
+    setValue(value);
+  }
+
+  function goTo(next) {
+    setError('');
+    setShowBox(false);
+    setStep(next);
+    requestAnimationFrame(() => heading.current?.focus());
+  }
+
+  function trackReading(started) {
+    setReading(count => count + (started ? 1 : -1));
+  }
+
+  async function advance() {
     const n = name.trim();
     const r = role.trim();
     const j = jd.trim();
     const res = resume.trim();
-    if (!n || !r || !j || !res) { toast.warning('Please fill in all four fields.'); return; }
-    if (n.length > MAX_CANDIDATE_NAME_CHARS) {
-      toast.warning(`Candidate name must be ${MAX_CANDIDATE_NAME_CHARS} characters or fewer.`);
+    if (!n || !r) {
+      setError('Enter the candidate’s name and role.');
+      document.getElementById(n ? 'roleTitle' : 'candidateName')?.focus();
       return;
     }
-    if (r.length > MAX_ROLE_TITLE_CHARS) {
-      toast.warning(`Role / Position must be ${MAX_ROLE_TITLE_CHARS} characters or fewer.`);
-      return;
-    }
-    const jdError = validateDocumentText(j, 'Job Description', MIN_JD_WORDS);
-    if (jdError) { toast.warning(jdError); return; }
-    const resumeError = validateDocumentText(res, 'Resume', MIN_RESUME_WORDS);
-    if (resumeError) { toast.warning(resumeError); return; }
+    if (step === 0) return goTo(1);
+    const issue = validateDocumentText(j, 'Job description', MIN_JD_WORDS)
+      || validateDocumentText(res, 'Résumé', MIN_RESUME_WORDS);
+    if (issue) return setError(issue);
+    if (step === 1) return goTo(2);
     if (configLoading) {
       toast.info('HR configuration is still loading. Please wait a moment and try again.');
       return;
@@ -71,8 +90,8 @@ export function GenerateLinkTab() {
     }
 
     setShowBox(true);
-    setLinkValue('⏳ Creating session...');
-    setInfo({ tone: 'gray', text: 'The backend is generating personalized questions. This usually takes 10-20 seconds — the candidate experience will be instant.' });
+    setLinkValue('');
+    setInfo({ tone: 'gray', text: 'Preparing the invitation. Keep this page open.' });
     setBusy(true);
     try {
       const created = await createInterview({
@@ -95,69 +114,103 @@ export function GenerateLinkTab() {
   async function handleCopy() {
     const ok = await copyToClipboard(linkRef.current);
     setCopyLabel(ok ? '✓ Copied!' : 'Copy failed');
-    setTimeout(() => setCopyLabel('📋 Copy URL'), envNumber('COPY_FEEDBACK_RESET_MS'));
+    setTimeout(() => setCopyLabel('Copy link'), envNumber('COPY_FEEDBACK_RESET_MS'));
   }
 
   return (
     <div>
-      <h2 className="text-xl font-bold mb-2">Generate a Candidate Link</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-2xl font-bold mb-2">Create an interview</h2>
       <p className="text-sm text-gray-600 mb-4">
-        Fill in the JD and resume. The AI will pre-generate personalized questions when you
-        click Generate (takes ~10-15 sec). You'll get a short unique URL to send the candidate —
-        they open it, click Start, and the interview begins instantly.
+        Add the job description and résumé to personalize the interview. Share the link only with this candidate.
       </p>
-
-      <div className="grid md:grid-cols-2 gap-4 mb-4">
-        <div>
-          <label className="block text-sm font-semibold mb-2">Candidate Name</label>
-          <input className="input" maxLength={MAX_CANDIDATE_NAME_CHARS} placeholder="e.g., Priya Sharma" value={name} onChange={e => setName(e.target.value)} />
+      {!configLoading && !hasSavedConfig && (
+        <div role="status" className="mb-5 rounded-lg bg-indigo-50 p-4 text-sm text-indigo-950">
+          Set up report delivery and behavioral questions before creating your first link.{' '}
+          <button className="font-semibold underline" onClick={onConfigure}>Open HR configuration</button>
         </div>
-        <div>
-          <label className="block text-sm font-semibold mb-2">Role / Position</label>
-          <input className="input" maxLength={MAX_ROLE_TITLE_CHARS} placeholder="e.g., Senior Backend Engineer" value={role} onChange={e => setRole(e.target.value)} />
+      )}
+
+      <ol className="wizard-steps">
+        {['Candidate', 'Documents', 'Review'].map((title, index) => (
+          <li key={title} aria-current={step === index ? 'step' : undefined}>
+            <span>{index < step ? '✓' : index + 1}</span>{title}
+          </li>
+        ))}
+      </ol>
+      <fieldset hidden={step !== 0} disabled={busy}>
+        <div className="grid md:grid-cols-2 gap-4 mb-4">
+          <div>
+            <label htmlFor="candidateName" className="block text-sm font-semibold mb-2">Candidate Name</label>
+            <input id="candidateName" name="candidateName" className="input" maxLength={MAX_CANDIDATE_NAME_CHARS} placeholder="e.g., Priya Sharma" value={name} onChange={e => editField(setName, e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="roleTitle" className="block text-sm font-semibold mb-2">Role / Position</label>
+            <input id="roleTitle" name="roleTitle" className="input" maxLength={MAX_ROLE_TITLE_CHARS} placeholder="e.g., Senior Backend Engineer" value={role} onChange={e => editField(setRole, e.target.value)} />
+          </div>
         </div>
-      </div>
-      <PdfTextarea
-        className="mb-4"
-        label="Job Description (JD)"
-        value={jd}
-        onChange={setJd}
-        rows={5}
-        placeholder="Paste the JD here, or upload a PDF above..."
-      />
-      <PdfTextarea
-        className="mb-4"
-        label="Candidate's Resume"
-        value={resume}
-        onChange={setResume}
-        rows={5}
-        placeholder="Paste the resume here, or upload a PDF above..."
-      />
+      </fieldset>
+      {step === 1 && <fieldset>
+        <PdfTextarea
+          className="mb-4"
+          onReading={trackReading}
+          label="Job description"
+          value={jd}
+          onChange={value => editField(setJd, value)}
+          rows={5}
+          placeholder={`Paste at least ${MIN_JD_WORDS} words or upload a PDF…`}
+        />
+        <PdfTextarea
+          className="mb-4"
+          onReading={trackReading}
+          label="Candidate résumé"
+          value={resume}
+          onChange={value => editField(setResume, value)}
+          rows={5}
+          placeholder={`Paste at least ${MIN_RESUME_WORDS} words or upload a PDF…`}
+        />
+      </fieldset>}
+      {step === 2 && (
+        <section className="rounded-xl bg-slate-50 p-5 mb-5">
+          <h3 className="font-bold text-xl">{name.trim()}</h3>
+          <p className="mb-4 text-slate-600">{role.trim()}</p>
+          {hasSavedConfig && <p className="text-sm mb-3">Reports go to <strong>{config.hrEmail}</strong> · {config.techCount} technical questions · {Math.ceil(config.answerTimeLimitMs / 1000)} seconds per answer</p>}
+          {[['Job description', jd], ['Résumé', resume]].map(([title, text]) => (
+            <details key={title} className="border-t border-slate-200 py-2">
+              <summary className="font-medium">{title} · {wordCount(text)} words</summary>
+              <p className="text-sm mt-2 whitespace-pre-wrap">{text}</p>
+            </details>
+          ))}
+        </section>
+      )}
+      {error && <p className="text-red-700 mb-3" role="alert">{error}</p>}
+      {info?.tone === 'green' && showBox ? (
+        <button className="btn-secondary" onClick={() => {
+          setName(''); setRole(''); setJd(''); setResume(''); setInfo(null); setLinkValue('');
+          setCopyLabel('Copy link'); goTo(0);
+        }}>Create another interview</button>
+      ) : (
+        <div className="flex flex-wrap gap-3">
+          {step > 0 && <button className="btn-secondary" disabled={busy || reading > 0} onClick={() => goTo(step - 1)}>Back</button>}
+          {step === 2 && !hasSavedConfig
+            ? <button className="btn-primary" disabled={configLoading} onClick={onConfigure}>Set up HR configuration</button>
+            : <button className="btn-primary" disabled={busy || reading > 0 || (step === 2 && configStatus !== 'ready')} onClick={advance}>
+                {busy ? 'Creating link…' : reading ? 'Reading PDF…' : ['Add documents', 'Review interview', 'Generate link'][step]}
+              </button>}
+        </div>
+      )}
 
-      <button className="btn-primary" disabled={busy || configLoading} onClick={handleGenerate}>
-        {configLoading ? '⏳ Loading configuration…' : '🔗 Generate Link'}
-      </button>
-
-      {showBox && (
+      {showBox && info?.tone !== 'green' && (
+        <p role="status" className={busy ? 'mt-4 text-gray-600' : 'mt-4 text-red-700'}>{info?.text}</p>
+      )}
+      {showBox && info?.tone === 'green' && (
         <div className="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
-          <div className="text-sm font-semibold text-green-900 mb-2">✓ Link ready — send it to the candidate:</div>
+          <div role="status" className="text-sm font-semibold text-green-900 mb-2">Link ready for {name.trim()}</div>
           <div className="flex gap-2 mb-2">
-            <input ref={linkRef} className="input bg-white text-xs" readOnly value={linkValue} />
+            <input aria-label="Candidate interview link" ref={linkRef} className="input bg-white text-xs" readOnly value={linkValue} />
             <button className="btn-secondary whitespace-nowrap" onClick={handleCopy}>{copyLabel}</button>
           </div>
-          <p className="text-xs mb-3">
-            {info?.tone === 'gray' && <span className="text-gray-600">{info.text}</span>}
-            {info?.tone === 'red' && <span className="text-red-700">{info.text}</span>}
-            {info?.tone === 'green' && (
-              <span className="text-green-800">
-                ✓ Link ready — expires {new Date(info.expiresAt).toLocaleString()}. Code:{' '}
-                <code>{info.shortcode}</code>. The candidate will see a brief loading screen
-                until the AI finishes priming.
-              </span>
-            )}
-          </p>
-          <p className="text-xs text-gray-600 mt-2 italic">
-            The URL works in any chat app or email — its length doesn't matter to recipients.
+          <p className="text-sm text-green-900">
+            Expires {new Date(info.expiresAt).toLocaleString()} · Code <code>{info.shortcode}</code>
           </p>
         </div>
       )}

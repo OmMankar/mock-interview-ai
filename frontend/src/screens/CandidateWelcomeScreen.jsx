@@ -176,14 +176,14 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
   }
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-5 mb-6 text-left max-w-2xl mx-auto">
+    <div className="card p-6 text-left">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
         <div>
-          <h3 className="font-bold text-gray-900">Pre-interview system check</h3>
-          <p className="text-sm text-gray-600">Run this once before starting so audio, voice, and connectivity are ready.</p>
+          <h3 className="font-bold text-gray-900">Device check</h3>
+          <p className="text-sm text-gray-600"><span role="status">{checks.filter(check => check.status === 'passed').length} of {checks.length} checks passed</span> · Allow microphone access when prompted.</p>
         </div>
-        <button className="btn-secondary text-sm" disabled={running} onClick={runChecks}>
-          {running ? 'Checking…' : allPassed ? 'Run Again' : 'Run Check'}
+        <button className={allPassed ? 'btn-secondary' : 'btn-primary'} disabled={running || starting} onClick={runChecks}>
+          {running ? 'Checking…' : allPassed ? 'Run again' : 'Check my setup'}
         </button>
       </div>
 
@@ -198,13 +198,13 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
           <div key={check.id} className="flex gap-3 rounded-lg border border-gray-100 bg-gray-50 p-3">
             <div className={`check-glyph check-${check.status}`}>{statusGlyph(check.status)}</div>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-col md:flex-row md:items-baseline md:justify-between gap-1">
+              <div className="flex items-baseline justify-between gap-1">
                 <span className="font-semibold text-sm text-gray-900">{check.label}</span>
                 <span className="text-xs uppercase text-gray-500">{statusLabel(check.status)}</span>
               </div>
-              <p className="text-sm text-gray-600 mt-1">{check.detail}</p>
+              {check.status !== 'idle' && <p className="text-sm text-gray-600 mt-1">{check.detail}</p>}
               {confirmingCheckId === check.id && (
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <button className="btn-primary text-sm" onClick={() => resolveConfirmation(true)}>
                     Yes, I heard it
                   </button>
@@ -232,7 +232,7 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
         disabled={!allPassed || running || starting}
         onClick={handleStartClick}
       >
-        {starting ? 'Starting…' : '🎤 I\'m Ready — Start Interview'}
+        {starting ? 'Starting…' : 'Start interview'}
       </button>
     </div>
   );
@@ -243,11 +243,11 @@ function ExpiredLinkPanel() {
     <div className="card p-10 text-center">
       <div className="text-6xl mb-4">⛔</div>
       <h2 className="text-3xl font-bold mb-2">This interview link has expired</h2>
-      <p className="text-gray-600 mb-2 max-w-xl mx-auto">
+      <p className="text-gray-600 mb-2 max-w-2xl mx-auto">
         The interview could not be started on this device after several attempts,
         so the link is no longer valid.
       </p>
-      <p className="text-gray-600 max-w-xl mx-auto">
+      <p className="text-gray-600 max-w-2xl mx-auto">
         Please contact your HR or recruiter to request a new interview link.
       </p>
     </div>
@@ -291,28 +291,18 @@ export function CandidateWelcomeScreen() {
   }
 
   return (
-    <div className="card p-10 text-center">
-      <div className="text-6xl mb-4">👋</div>
-      <h2 className="text-3xl font-bold mb-2">Welcome, {interview.candidateName || 'Candidate'}</h2>
-      <p className="text-gray-600 mb-2">You're about to begin your mock interview for:</p>
-      <p className="text-lg font-semibold text-indigo-600 mb-8">{interview.role || '—'}</p>
-
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-5 mb-6 text-left max-w-xl mx-auto">
-        <h3 className="font-bold text-blue-900 mb-2">📋 Before you start:</h3>
-        <ul className="text-sm text-blue-900 space-y-1 list-disc ml-5">
-          <li>Use <strong>Chrome or Edge</strong> for the best experience</li>
-          <li>Find a <strong>quiet space</strong> — your answers will be transcribed by voice</li>
-          <li>The AI will speak each question aloud (US accent)</li>
-          <li>Click 🎤 to answer, click again when done</li>
-          <li>You'll have <span>a personalized set of</span> questions in total — about <strong>20-30 min</strong></li>
-          <li>At the end, you'll get a detailed report you can download as PDF</li>
-        </ul>
-      </div>
-
-      <PreInterviewCheckPanel
-        shortcode={interview.shortcode}
-        onStart={handleStart}
-      />
+    <div className="welcome-layout">
+      <section className="prompt-panel">
+        <h2 className="text-3xl font-bold">Welcome, {interview.candidateName || 'Candidate'}</h2>
+        <p className="mt-2 text-teal-200 font-medium">{interview.role}</p>
+        <ol className="mt-6 space-y-4 text-sm leading-relaxed list-decimal pl-5">
+          <li>Find a quiet spot. You’ll need a microphone and speakers.</li>
+          <li>Listen to each question. The timer starts when the question ends.</li>
+          <li>Select Start recording and wait for “Recording” before speaking. Submit when you finish, or your answer will submit at zero.</li>
+        </ol>
+        <p className="border-t border-white/20 mt-5 pt-4 text-sm text-indigo-100">Your answers are transcribed. You can download your feedback after the interview.</p>
+      </section>
+      <PreInterviewCheckPanel shortcode={interview.shortcode} onStart={handleStart} />
     </div>
   );
 }

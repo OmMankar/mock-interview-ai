@@ -3,23 +3,14 @@ import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { getTranscript } from '../api/client.js';
 import { useAppState } from '../providers/AppStateProvider.jsx';
 
-function decodeBase64Utf8(b64) {
-  try {
-    const bin = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-  } catch {
-    return '';
-  }
-}
-
 export function TranscriptScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   const { interview } = useAppState();
   const sid = interview.sessionId;
 
+  const [query, setQuery] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -27,55 +18,66 @@ export function TranscriptScreen() {
   useEffect(() => {
     if (!sid) return undefined;
     let active = true;
+    setError('');
     setLoading(true);
     getTranscript(sid)
       .then(t => { if (active) { setData(t); setLoading(false); } })
       .catch(e => { if (active) { setError(e.message || 'Failed to load transcript.'); setLoading(false); } });
     return () => { active = false; };
-  }, [sid]);
+  }, [sid, attempt]);
 
   if (!sid) return <Navigate to={`/${location.search}`} replace />;
 
   const chunks = data?.chunks || [];
+  const term = query.trim().toLowerCase();
+  const questions = interview.results?.per_question || [];
+  // The report has the paired dialogue. Signed chunks have separate IDs and
+  // can include partial recognition updates, so keep them in their own view.
+  const entries = questions.length ? questions : chunks.map(chunk => ({
+    q: chunk.seq,
+    section: chunk.is_final ? 'Final segment' : 'Interim segment',
+    answer: chunk.text,
+  }));
+  const matches = entries.filter(entry =>
+    [entry.question, entry.answer, entry.section].some(value => value?.toLowerCase().includes(term))
+  );
   const checkpoints = data?.checkpoints || [];
 
   return (
-    <div className="card p-8">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-2xl font-bold">Signed Transcript</h2>
-        <button className="btn-secondary text-sm" onClick={() => navigate(`/results${location.search}`)}>← Back</button>
-      </div>
-      <p className="text-sm text-gray-600 mb-4">
-        Chain-hashed transcript export.{' '}
-        <span>{data ? `${chunks.length} chunk(s), ${checkpoints.length} checkpoint(s).` : ''}</span>
-      </p>
-      <div className="mb-4 text-xs text-gray-500">
-        <span>Session: <code>{sid}</code></span> ·{' '}
-        <span>Public key (base64): <code className="break-all">{data ? (data.public_key_b64 || '—') : '…'}</code></span>
-      </div>
-      <div className="space-y-3 mb-6">
-        {loading && <div className="text-sm text-gray-500">Loading…</div>}
-        {chunks.map(c => (
-          <div key={c.seq} className="p-3 bg-gray-50 border border-gray-200 rounded">
-            <div className="text-xs text-gray-500 mb-1">#{c.seq} · {c.ordinal_or_section || ''}</div>
-            <pre className="text-xs whitespace-pre-wrap break-words">
-              {decodeBase64Utf8(c.canonical_row_b64) || c.canonical_row_b64}
-            </pre>
-            <div className="text-[10px] font-mono text-gray-400 mt-1">chain: {c.chain_hash_b64 || ''}</div>
-          </div>
-        ))}
-      </div>
-      <h3 className="text-lg font-semibold mt-6 mb-2">Checkpoints</h3>
-      <div className="space-y-2 text-xs font-mono">
-        {checkpoints.map(cp => (
-          <div key={cp.seq} className="p-2 bg-gray-50 border border-gray-200 rounded">
-            <div>#{cp.seq} · signed_at <span className="text-gray-500">{cp.signed_at || ''}</span></div>
-            <div className="text-gray-500">chain: {cp.chain_hash_b64 || ''}</div>
-            <div className="text-gray-500 break-all">sig: {cp.signature_b64 || ''}</div>
-          </div>
-        ))}
-      </div>
-      {error && <p className="text-sm text-red-600 mt-3">{error}</p>}
-    </div>
+    <article className="card p-8 max-w-3xl mx-auto">
+      <button className="text-sm font-semibold text-indigo-700 mb-4" onClick={() => navigate(`/results${location.search}`)}>← Back to results</button>
+      <h2 className="text-3xl font-bold">Interview transcript</h2>
+      <p className="text-slate-600 mt-2 mb-6">{interview.candidateName} · {interview.role}</p>
+      <input aria-label="Search transcript" placeholder="Search questions and answers…" className="input mb-4"
+        type="search" value={query} onChange={event => setQuery(event.target.value)} />
+      {entries.length > 0 && !matches.length && <p role="status">No matches. Try another word.</p>}
+      {data && !entries.length && <p role="status">No transcript entries yet.</p>}
+      {matches.map(entry => (
+        <section key={entry.q} className="py-5 border-b border-slate-200">
+          <p className="text-sm text-indigo-700 font-semibold mb-2">{entry.section} · {entry.q}</p>
+          {entry.question && <h3 className="font-semibold text-lg">{entry.question}</h3>}
+          <p className="mt-3 ml-4 bg-indigo-50 rounded-xl rounded-br-none p-4 whitespace-pre-wrap leading-relaxed">
+            {entry.answer || 'No answer recorded.'}
+          </p>
+        </section>
+      ))}
+      {loading && <p role="status" className="mt-5">Loading signed records…</p>}
+      {error && <div role="alert" className="mt-5">Signed records unavailable. <button className="btn-secondary" onClick={() => setAttempt(attempt + 1)}>Retry</button></div>}
+      {data && <details className="mt-6">
+        <summary className="font-semibold">Signed records ({chunks.length})</summary>
+        <div className="mt-4 space-y-4 text-xs font-mono text-slate-600">
+          <p>Session {sid}</p>
+          <p>Public key {data.public_key_b64}</p>
+          {chunks.map(c => <div key={c.seq}>
+            <strong>Segment {c.seq} · {c.is_final ? 'Final' : 'Interim'}</strong>
+            <p>{c.text}</p><p>Row hash {c.row_hash_hex}</p>
+          </div>)}
+          {checkpoints.map(cp => <div key={cp.last_seq}>
+            <strong>Checkpoint {cp.last_seq} · {new Date(cp.created_at).toLocaleString()}</strong>
+            <p>Row hash {cp.row_hash_hex}</p><p>Signature {cp.signature_b64}</p>
+          </div>)}
+        </div>
+      </details>}
+    </article>
   );
 }

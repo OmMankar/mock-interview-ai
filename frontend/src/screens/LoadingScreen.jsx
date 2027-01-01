@@ -3,8 +3,7 @@ export function LoadingScreen({
   subtitle = 'Analyzing the JD and resume to craft personalized questions',
 }) {
   return (
-    <div className="card p-8 text-center">
-      <div className="text-6xl mb-4">🤖</div>
+    <div className="card p-8 text-center" role="status">
       <h2 className="text-2xl font-bold mb-2">{title}</h2>
       <p className="text-gray-600">{subtitle}</p>
       <div className="mt-6 flex justify-center">

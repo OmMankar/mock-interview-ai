@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   createInvite,
   disableAccount,
@@ -63,7 +62,6 @@ async function copyText(text) {
 }
 
 export function AdminInvitesScreen() {
-  const navigate = useNavigate();
   const { principal } = useAuth();
   const urlRef = useRef(null);
   const isSuperAdmin = principal?.role === 'super_admin';
@@ -191,13 +189,12 @@ export function AdminInvitesScreen() {
             <h2 className="text-2xl font-bold">Invite management</h2>
             <p className="text-sm text-gray-600 mt-1">Create, revoke, restore, and resend teammate invite links.</p>
           </div>
-          <button className="btn-secondary text-sm" onClick={() => navigate('/setup')}>Back</button>
         </div>
 
         <div className="grid md:grid-cols-2 gap-4 mb-4">
           <div>
-            <label className="block text-sm font-semibold mb-2">Email <span className="text-red-500">*</span></label>
-            <input
+            <label htmlFor="inviteEmail" className="block text-sm font-semibold mb-2">Email <span className="text-red-500">*</span></label>
+            <input id="inviteEmail" name="inviteEmail"
               type="email"
               className="input"
               placeholder="teammate@yourcompany.com"
@@ -206,8 +203,8 @@ export function AdminInvitesScreen() {
             />
           </div>
           <div>
-            <label className="block text-sm font-semibold mb-2">Display Name</label>
-            <input
+            <label htmlFor="displayName" className="block text-sm font-semibold mb-2">Display Name</label>
+            <input id="displayName" name="displayName"
               type="text"
               className="input"
               placeholder="Jane Doe"
@@ -219,27 +216,27 @@ export function AdminInvitesScreen() {
 
         <div className="grid md:grid-cols-[1fr_auto] gap-4 items-end">
           <div>
-            <label className="block text-sm font-semibold mb-2">Role</label>
-            <select className="input" value={role} onChange={e => setRole(e.target.value)}>
+            <label htmlFor="role" className="block text-sm font-semibold mb-2">Role</label>
+            <select id="role" name="role" className="input" value={role} onChange={e => setRole(e.target.value)}>
               <option value="hr">HR</option>
               {isSuperAdmin && <option value="admin">Admin</option>}
             </select>
           </div>
-          <button className="btn-primary" disabled={busy} onClick={handleCreate}>Create invite</button>
+          <button className="btn-primary" disabled={busy} onClick={handleCreate}>{busy ? 'Creating…' : 'Create invite'}</button>
         </div>
 
         {result && (
           <div className="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
             <div className="text-sm font-semibold text-green-900 mb-2">Share this accept link with the invitee:</div>
             <div className="flex gap-2 mb-2">
-              <input ref={urlRef} className="input bg-white text-xs" readOnly value={result.accept_url} />
+              <input aria-label="Invitation link" ref={urlRef} className="input bg-white text-xs" readOnly value={result.accept_url} />
               <button className="btn-secondary whitespace-nowrap" onClick={handleCopy}>{copyLabel}</button>
             </div>
             <p className="text-xs text-green-800">Expires in {formatExpiryHours(result.expires_in_hours)}.</p>
           </div>
         )}
         {notice && <p className="text-sm text-green-700 mt-3">{notice}</p>}
-        {error && <p className="text-sm text-red-600 mt-3">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-600 mt-3">{error}</p>}
       </div>
 
       <div className="card p-8">
@@ -260,7 +257,7 @@ export function AdminInvitesScreen() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
+          <table className="invite-table min-w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs uppercase tracking-wide text-gray-500">
                 <th className="py-3 pr-4">Invitee</th>
@@ -283,31 +280,31 @@ export function AdminInvitesScreen() {
                 const isOwnAccount = invite.account_id === principal?.account_id;
                 return (
                   <tr key={invite.id} className="border-b last:border-0 align-top">
-                    <td className="py-4 pr-4">
+                    <td data-label="Invitee" className="py-4 pr-4">
                       <div className="font-semibold text-gray-900">{invite.display_name || invite.email}</div>
                       <div className="text-xs text-gray-500">{invite.email}</div>
                       {invite.invited_by_email && <div className="text-xs text-gray-400 mt-1">By {invite.invited_by_email}</div>}
                     </td>
-                    <td className="py-4 pr-4">
+                    <td data-label="Role" className="py-4 pr-4">
                       <span className="inline-flex border rounded-full px-2 py-1 text-xs font-semibold bg-gray-50 text-gray-700">
                         {invite.role}
                       </span>
                     </td>
-                    <td className="py-4 pr-4">
+                    <td data-label="Invite" className="py-4 pr-4">
                       <span className={`inline-flex border rounded-full px-2 py-1 text-xs font-semibold ${statusClass(invite.status)}`}>
                         {invite.status}
                       </span>
                     </td>
-                    <td className="py-4 pr-4">
+                    <td data-label="Account" className="py-4 pr-4">
                       <span className="text-gray-700">{invite.account_status}</span>
                     </td>
-                    <td className="py-4 pr-4 text-xs text-gray-600 min-w-48">
+                    <td data-label="Dates" className="py-4 pr-4 text-xs text-gray-600 min-w-48">
                       <div>Created: {formatDate(invite.created_at)}</div>
                       <div>Expires: {formatDate(invite.expires_at)}</div>
                       {invite.consumed_at && <div>Accepted: {formatDate(invite.consumed_at)}</div>}
                       {invite.revoked_at && <div>Revoked: {formatDate(invite.revoked_at)}</div>}
                     </td>
-                    <td className="py-4">
+                    <td data-label="Actions" className="py-4">
                       <div className="flex flex-wrap gap-2 min-w-56">
                         {invite.status === 'active' && manageAllowed && (
                           <button

@@ -6,7 +6,7 @@ import { isAuthenticated } from '../app/auth-store.js';
 import { openInterviewSocket, sendMsg, sendBinary, closeSocket } from '../realtime/ws-client.js';
 import { speak } from '../voice/speech-synthesis.js';
 import { useStreamingStt } from '../hooks/useStreamingStt.js';
-import { finalizeInterview } from '../api/client.js';
+import { finalizeInterview, reportPdfUrl } from '../api/client.js';
 import { awaitReportReady } from '../reports/report-waiting.js';
 import { LoadingScreen } from './LoadingScreen.jsx';
 
@@ -46,6 +46,7 @@ export function InterviewScreen() {
   const shortcodeRef = useRef(interview.shortcode);
   const searchRef = useRef(location.search);
 
+  const cancelDialog = useRef(null);
   const [phase, setPhase] = useState('interview');
   const [sectionLabel, setSectionLabel] = useState('Section: —');
   const [progressText, setProgressText] = useState('Connecting…');
@@ -79,12 +80,14 @@ export function InterviewScreen() {
 
   const stt = useStreamingStt({
     onStart: () => {
+      setSubmitEnabled(true);
+      setMicStatus('Recording your answer. Submit when you are done.');
       if (socketRef.current && currentOrdinalRef.current != null) {
         sendMsg(socketRef.current, { t: 'audio_start', ordinal: currentOrdinalRef.current });
       }
     },
     onChunk: (buffer) => {
-      if (socketRef.current) sendBinary(socketRef.current, buffer);
+      if (socketRef.current && !sendBinary(socketRef.current, buffer)) handleSocketClose();
     },
     onStop: () => {
       if (socketRef.current && currentOrdinalRef.current != null) {
@@ -95,7 +98,7 @@ export function InterviewScreen() {
       if (err === 'unsupported') {
         toast.error("Your browser doesn't support microphone capture. Please use a recent Chrome, Edge, Firefox, or Safari.");
       } else if (err === 'not-allowed') {
-        setMicStatus('Microphone permission denied. Allow it in browser settings and reload.');
+        setMicStatus('Microphone permission denied. Allow access in browser settings, then try again.');
       } else {
         setMicStatus('Could not start the microphone. Check your audio device and try again.');
       }
@@ -131,9 +134,6 @@ export function InterviewScreen() {
     } else {
       latestInterimTranscriptRef.current = msg.text || '';
       setTranscriptInterim(latestInterimTranscriptRef.current);
-    }
-    if ((latestFinalTranscriptRef.current + latestInterimTranscriptRef.current).trim().length > 0) {
-      setSubmitEnabled(true);
     }
   }
 
@@ -189,7 +189,7 @@ export function InterviewScreen() {
     totalQuestionsRef.current = total;
     setSectionLabel('Section: ' + section);
     setProgressText(`Question ${questionNumber} of ${total}`);
-    setProgressPct(((questionNumber - 1) / total) * 100);
+    setProgressPct((questionNumber / total) * 100);
     setQuestion(msg.text);
     currentQuestionRef.current = msg.text;
     setSubmitEnabled(false);
@@ -197,7 +197,8 @@ export function InterviewScreen() {
     setMicStartedForQuestion(false);
     setFollowupThinking(false);
     setQuestionDictating(true);
-    setMicStatus('Listen to the question...');
+    setMicStatus('Listen to the question…');
+    window.scrollTo({ top: 0, behavior: 'instant' });
     stt.stop();
     resetTranscript();
 
@@ -210,10 +211,11 @@ export function InterviewScreen() {
       setQuestionDictating(false);
     }
 
+    if (!socketRef.current || finalizedRef.current) return;
     questionStartedAtRef.current = Date.now();
     startAnswerTimer();
     setMicEnabled(true);
-    setMicStatus('Click the microphone to start answering.');
+    setMicStatus('Select Start recording when you’re ready.');
   }
 
   function handleStateChange(value) {
@@ -229,6 +231,7 @@ export function InterviewScreen() {
   }
 
   async function finalizeAndShow() {
+    if (finalizedRef.current) return;
     clearAnswerTimer();
     stt.stop();
     finalizedRef.current = true;
@@ -260,10 +263,9 @@ export function InterviewScreen() {
       closeSocket(socketRef.current);
       socketRef.current = null;
       updateInterview({ results, reportPdfUrl, reportPdfError });
-      navigate(`/results${searchRef.current}`);
+      navigate(`/results${searchRef.current}`, { replace: true });
     } catch (e) {
-      toast.error('Failed to score interview: ' + e.message);
-      navigate('/setup');
+      setPhase('score-error');
     }
   }
 
@@ -307,8 +309,24 @@ export function InterviewScreen() {
 
   function handleSocketClose() {
     if (finalizedRef.current) return; // expected close after results
-    console.warn('Interview WS closed before completion');
+    if (!socketRef.current) return;
+    closeSocket(socketRef.current);
+    socketRef.current = null;
+    clearAnswerTimer();
+    stt.stop();
+    window.speechSynthesis?.cancel();
+    setPhase('disconnected');
   }
+
+  useEffect(() => {
+    if (phase !== 'interview') return;
+    function warnOnExit(event) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', warnOnExit);
+    return () => window.removeEventListener('beforeunload', warnOnExit);
+  }, [phase]);
 
   // Open the interview WebSocket once. The single-use join nonce means this must
   // not run twice — the app intentionally does not use React StrictMode.
@@ -327,6 +345,7 @@ export function InterviewScreen() {
     return () => {
       closeSocket(socketRef.current);
       socketRef.current = null;
+      window.speechSynthesis?.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -336,8 +355,7 @@ export function InterviewScreen() {
     if (!stt.supported) { stt.toggle(); return; } // toggle() alerts via onError
     stt.toggle();
     setMicStartedForQuestion(true);
-    setSubmitEnabled(true);
-    setMicStatus('Recording your answer. Submit when you are done.');
+    setMicStatus('Starting microphone…');
   }
 
   function submitAnswer({ allowEmpty = false, timeout = false } = {}) {
@@ -357,7 +375,10 @@ export function InterviewScreen() {
     clearAnswerTimer();
 
     const duration = Math.max(0, Date.now() - questionStartedAtRef.current);
-    sendMsg(socketRef.current, { t: 'submit', ordinal, duration_ms: duration });
+    if (!sendMsg(socketRef.current, { t: 'submit', ordinal, duration_ms: duration })) {
+      handleSocketClose();
+      return;
+    }
 
     setSubmitEnabled(false);
     setMicEnabled(false);
@@ -369,7 +390,7 @@ export function InterviewScreen() {
   }
 
   function handleAbort() {
-    if (confirm('Cancel this interview? All progress will be lost.')) {
+    if (cancelDialog.current?.open) {
       clearAnswerTimer();
       stt.stop();
       if ('speechSynthesis' in window) speechSynthesis.cancel();
@@ -383,11 +404,26 @@ export function InterviewScreen() {
     return <Navigate to={`/${location.search}`} replace />;
   }
 
+  if (phase === 'disconnected' || phase === 'score-error') {
+    const disconnected = phase === 'disconnected';
+    return (
+      <div className="card p-8 max-w-xl mx-auto" role="alert">
+        <h2 className="text-2xl font-bold">{disconnected ? 'Connection lost' : 'Results unavailable'}</h2>
+        <p className="my-4">{disconnected
+          ? 'Recording stopped. Your last answer may be incomplete. Check your connection and reopen the link. If you cannot rejoin, contact the person who invited you.'
+          : 'We couldn’t confirm your score. Check for a saved PDF. If unavailable, contact the person who invited you.'}</p>
+        {disconnected
+          ? <a className="btn-primary inline-block" href={`/${location.search}`}>Reopen interview link</a>
+          : <a className="btn-primary inline-block" href={reportPdfUrl(interview.sessionId)} target="_blank" rel="noopener noreferrer">Check for PDF report</a>}
+      </div>
+    );
+  }
+
   if (phase === 'finalizing') {
     return (
       <LoadingScreen
         title="Scoring your interview..."
-        subtitle="Rolling up your per-question grades into a final report"
+        subtitle="Preparing your feedback and report…"
       />
     );
   }
@@ -403,151 +439,69 @@ export function InterviewScreen() {
   const readyToAnswer = !questionDictating && micEnabled && !micStartedForQuestion && !stt.isListening;
   const answerSubmitted = currentOrdinalRef.current != null
     && submittedOrdinalRef.current === currentOrdinalRef.current;
-  const recording = micStartedForQuestion && !answerSubmitted && !followupThinking;
+  const recording = stt.isListening && !answerSubmitted && !followupThinking;
   const endingSoon = answerTimeRemainingSeconds != null && answerTimeRemainingSeconds <= 10;
-  const timerPanelClass = [
-    'rounded-lg border p-4 shadow-sm transition-colors',
-    endingSoon
-      ? 'border-red-300 bg-red-50 text-red-800'
-      : 'border-indigo-100 bg-indigo-50 text-indigo-900',
-  ].join(' ');
-  const timerBarClass = [
-    'h-2 rounded-full transition-all duration-300',
-    endingSoon ? 'bg-red-600' : 'bg-indigo-600',
-  ].join(' ');
-  const submitButtonClass = [
-    'btn-primary',
-    endingSoon && submitEnabled ? 'submit-urgent' : '',
-  ].filter(Boolean).join(' ');
-  const submitLabel = endingSoon ? 'Submit now' : 'Submit & Next';
-  const showRepeatQuestion = !micStartedForQuestion && !answerSubmitted && !followupThinking;
-  const actionRowClass = [
-    'flex gap-3',
-    showRepeatQuestion ? 'justify-between' : 'justify-end',
-  ].join(' ');
-  let transcriptText;
-  let transcriptItalic;
-  if (live) {
-    transcriptText = live;
-    transcriptItalic = false;
-  } else if (followupThinking) {
-    transcriptText = 'Generating follow-up…';
-    transcriptItalic = true;
-  } else if (stt.isListening) {
-    transcriptText = 'Listening...';
-    transcriptItalic = true;
-  } else {
-    transcriptText = '—';
-    transcriptItalic = true;
-  }
-
+  const showRepeat = readyToAnswer && question;
+  const status = followupThinking ? 'Preparing your follow-up…' : micStatus;
   return (
-    <div className="card p-8">
+    <div className="studio">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-2xl font-bold">Interview in Progress</h2>
+          <h2 className="text-2xl font-bold">Live interview</h2>
           <p className="text-gray-600 text-sm">
-            Candidate: {interview.candidateName} — Role: {interview.role}
+            {interview.candidateName} · {interview.role}
           </p>
         </div>
-        <button className="btn-danger text-sm" onClick={handleAbort}>✕ Cancel</button>
-      </div>
-
-      <div className="mb-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-sm font-semibold mb-2">
-          <span>{sectionLabel}</span>
-          <span>{progressText}</span>
-        </div>
-        <div className="w-full bg-gray-200 rounded-full h-2">
-          <div
-            className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-      </div>
-
-      <div className={timerPanelClass} aria-live="polite">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="text-xs uppercase font-bold text-current opacity-75">Time left</div>
-            <div className="text-3xl font-bold tabular-nums leading-none mt-1">{timerValue}</div>
+        <button className="btn-secondary text-sm" onClick={() => cancelDialog.current.showModal()}>Leave</button>
+        <dialog ref={cancelDialog} aria-labelledby="cancel-title" className="card m-auto p-6 max-w-sm">
+          <h3 id="cancel-title" className="text-xl font-bold">Leave this interview?</h3>
+          <p className="my-4">You may lose your progress. The timer continues while this window is open.</p>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-secondary" onClick={() => cancelDialog.current.close()}>Keep going</button>
+            <button className="btn-danger" onClick={handleAbort}>Leave interview</button>
           </div>
-          <div className="text-sm font-medium sm:text-right">
-            {endingSoon
-              ? 'Submit now, or your answer will auto-save.'
-              : readyToAnswer
-                ? 'Click the microphone, then answer clearly.'
-                : recording
-                  ? 'Recording. Submit when you finish.'
-                  : answerSubmitted
-                    ? 'Answer submitted. Waiting for the next question.'
-                    : 'The timer starts after the question is read.'}
-          </div>
-        </div>
-        <div className="mt-4 h-2 w-full rounded-full bg-white/80">
-          <div
-            className={timerBarClass}
-            style={{ width: `${timerPercent}%` }}
-          />
-        </div>
+        </dialog>
       </div>
 
-      <div className="bg-gray-50 rounded-xl p-6 my-6 min-h-[140px] flex items-center">
-        <div className="w-full">
-          <div className="text-xs uppercase tracking-wide text-gray-500 mb-2">Interviewer asks:</div>
-          <div className="text-lg leading-relaxed">{question}</div>
+      <section className="prompt-panel">
+        <div className="flex flex-wrap justify-between gap-2 text-sm font-medium">
+          <span>{sectionLabel}</span><span>{progressText}</span>
         </div>
-      </div>
-
-      <div className="text-center mb-6">
-        <div className="text-sm text-gray-600 mb-3">{micStatus}</div>
-        {readyToAnswer && (
-          <button
-            className="ready-mic bg-indigo-600 hover:bg-indigo-700 text-white rounded-full w-24 h-24 text-4xl shadow-lg transition-all"
-            onClick={handleMicToggle}
-            aria-label="Start recording answer"
-          >
-            🎤
-          </button>
-        )}
-        {recording && (
-          <div className="inline-flex flex-col items-center rounded-xl border border-indigo-100 bg-indigo-50 px-6 py-4 text-indigo-900">
-            <div className="text-sm font-bold uppercase">Recording</div>
-            <div className="mt-3 h-10">
-              {[0, 1, 2, 3, 4].map(i => <div key={i} className="wave-bar" />)}
-            </div>
-          </div>
-        )}
-        {!readyToAnswer && !recording && (
-          <div className="inline-flex min-h-24 items-center rounded-xl border border-gray-200 bg-gray-50 px-6 py-4 text-sm font-medium text-gray-500">
-            {answerSubmitted
-              ? 'Answer submitted'
-              : questionDictating
-                ? 'Listening mode'
-                : 'Microphone will unlock after the question.'}
-          </div>
-        )}
-      </div>
-
-      <div className="bg-white border border-gray-200 rounded-lg p-4 mb-4">
-        <div className="text-xs uppercase tracking-wide text-gray-500 mb-2">Your live transcript:</div>
-        <div className={`text-sm text-gray-700 min-h-[60px] ${transcriptItalic ? 'italic' : ''}`}>
-          {transcriptText}
+        <div className="mt-3 h-1 rounded-full bg-white/20">
+          <div className="h-full rounded-full bg-teal-200" style={{ width: `${progressPct}%` }} />
         </div>
-      </div>
-
-      <div className={actionRowClass}>
-        {showRepeatQuestion && (
-          <button
-            className="btn-secondary"
-            onClick={() => { if (currentQuestionRef.current) speak(currentQuestionRef.current); }}
-          >
-            🔁 Repeat Question
-          </button>
+        <h3 className="my-6 text-xl sm:text-3xl font-medium leading-snug">{question || 'Connecting to your interviewer…'}</h3>
+        {showRepeat && (
+          <button className="text-sm text-indigo-100 underline underline-offset-4"
+            onClick={() => speak(currentQuestionRef.current)}>Repeat question</button>
         )}
-        <button className={submitButtonClass} disabled={!submitEnabled} onClick={handleSubmit}>
-          {submitLabel}
-        </button>
+      </section>
+      <section className="card my-4 p-5">
+        <h3 className="font-semibold mb-2">Your live transcript</h3>
+        <p className="leading-relaxed text-slate-600 whitespace-pre-wrap">
+          {live || (recording ? 'Listening…' : 'Your words will appear here as you speak.')}
+        </p>
+      </section>
+      <div className="studio-controls">
+        <div className={`time-track ${endingSoon ? 'urgent' : ''}`} aria-hidden="true">
+          <div style={{width: `${timerPercent}%`}} />
+        </div>
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <span role="timer" className={`tabular-nums font-bold text-xl ${endingSoon ? 'text-red-700' : ''}`}>
+            {timerValue} <span className="text-sm font-normal">left</span>
+          </span>
+          {recording && <div className="h-10 flex items-center" aria-hidden="true">
+            {[0,1,2,3,4].map(i => <div key={i} className="wave-bar" />)}
+          </div>}
+          {readyToAnswer
+            ? <button className="btn-primary" onClick={() => { window.speechSynthesis?.cancel(); handleMicToggle(); }}>Start recording</button>
+            : <button className="btn-primary" disabled={!submitEnabled || answerSubmitted} onClick={handleSubmit}>
+                {answerSubmitted ? 'Submitting…' : endingSoon ? 'Submit now' : 'Submit answer'}
+              </button>}
+        </div>
+        <p role="status" className="mt-2 text-sm text-slate-600">
+          {status} {endingSoon && <strong className="text-red-700">Your answer submits automatically at zero.</strong>}
+        </p>
       </div>
     </div>
   );

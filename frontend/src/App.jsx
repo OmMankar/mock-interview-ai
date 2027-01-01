@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './providers/AuthProvider.jsx';
 import { AppStateProvider, useAppState } from './providers/AppStateProvider.jsx';
-import { ToastProvider, useToast } from './providers/ToastProvider.jsx';
+import { ToastProvider } from './providers/ToastProvider.jsx';
 import { AppShell } from './components/AppShell.jsx';
 import { LoadingScreen } from './screens/LoadingScreen.jsx';
 import { LoginScreen } from './screens/LoginScreen.jsx';
@@ -17,7 +17,7 @@ import { TranscriptScreen } from './screens/TranscriptScreen.jsx';
 import { readCandidateSessionFromURL } from './candidate/session-codec.js';
 import { ensureVoicesLoaded } from './voice/voice-selection.js';
 import { refresh } from './api/client.js';
-import { isAuthenticated } from './app/auth-store.js';
+import { LandingScreen } from './screens/LandingScreen.jsx';
 
 function RequireAuth({ children }) {
   const { isAuthenticated: authed } = useAuth();
@@ -45,16 +45,16 @@ function Boot() {
   const location = useLocation();
   const [params] = useSearchParams();
   const { updateInterview } = useAppState();
-  const toast = useToast();
   const ranRef = useRef(false);
 
   const inviteToken = params.get('invite') || params.get('accept_invite') || params.get('token') || '';
   const code = params.get('session') || '';
   const mode = inviteToken ? 'invite' : (code ? 'candidate' : 'hr');
 
+  const [linkFailed, setLinkFailed] = useState(false);
   const [subtitle, setSubtitle] = useState(
     mode === 'candidate'
-      ? 'Waiting for the backend to finish preparing personalized questions'
+      ? 'Preparing your personalized questions…'
       : ''
   );
 
@@ -89,22 +89,27 @@ function Boot() {
           navigate(`/welcome${location.search}`, { replace: true });
           ensureVoicesLoaded();
         } else {
-          toast.error('This interview link could not be loaded. Please check the link or ask HR for a new one.');
-          navigate('/setup', { replace: true });
+          setLinkFailed(true);
         }
         return;
       }
-      // HR flow: try a silent refresh first; on failure show login.
-      let resumed = false;
-      try { await refresh(); resumed = true; } catch { resumed = false; }
-      navigate(resumed || isAuthenticated() ? '/setup' : '/login', { replace: true });
+      // Restore the workspace link without redirecting visitors away from the public page.
+      try { await refresh(); } catch { /* Visitors can continue without an account. */ }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  if (linkFailed) {
+    return <div className="card p-8 max-w-xl mx-auto" role="alert">
+      <h2 className="text-xl font-bold">We couldn’t open your interview</h2>
+      <p className="my-4">Check your connection and the full link. If this continues, ask HR for a new invitation.</p>
+      <button className="btn-primary" onClick={() => window.location.reload()}>Try again</button>
+    </div>;
+  }
   if (mode === 'candidate') {
     return <LoadingScreen title="Loading your interview..." subtitle={subtitle} />;
   }
+  if (mode === 'hr') return <LandingScreen />;
   return <LoadingScreen title="Loading…" subtitle="" />;
 }
 

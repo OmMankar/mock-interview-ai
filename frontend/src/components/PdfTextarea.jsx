@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ENV, envNumber } from '../app/env.js';
-import { extractTextFromPDF } from '../services/pdf-parser.service.js';
+
 
 const TONE_CLASS = {
   red: 'text-red-600',
@@ -11,7 +11,8 @@ const TONE_CLASS = {
 
 /// A JD/resume field: a textarea plus an "Upload PDF" control that extracts
 /// text into the textarea. The text stays editable after extraction.
-export function PdfTextarea({ label, value, onChange, rows = 6, placeholder, className = '' }) {
+export function PdfTextarea({ label, value, onChange, onReading, rows = 6, placeholder, className = '' }) {
+  const id = useId();
   const [status, setStatus] = useState(null);
 
   async function handleFile(event) {
@@ -22,8 +23,10 @@ export function PdfTextarea({ label, value, onChange, rows = 6, placeholder, cla
       setStatus({ tone: 'red', text: '✗ Please select a PDF file.' });
       return;
     }
+    onReading?.(true);
     setStatus({ tone: 'gray', text: `⏳ Reading ${file.name}...` });
     try {
+      const { extractTextFromPDF } = await import('../services/pdf-parser.service.js');
       const text = await extractTextFromPDF(file);
       if (!text || text.length < envNumber('PDF_MIN_EXTRACTED_TEXT_LENGTH')) {
         setStatus({ tone: 'amber', text: '⚠️ Could not extract much text. If this is a scanned PDF (image), please paste the text manually.' });
@@ -35,6 +38,7 @@ export function PdfTextarea({ label, value, onChange, rows = 6, placeholder, cla
       console.error(e);
       setStatus({ tone: 'red', text: `✗ Failed to read PDF: ${e.message}` });
     } finally {
+      onReading?.(false);
       input.value = '';
     }
   }
@@ -42,20 +46,20 @@ export function PdfTextarea({ label, value, onChange, rows = 6, placeholder, cla
   return (
     <div className={className}>
       <div className="flex items-center justify-between mb-2">
-        <label className="block text-sm font-semibold">{label}</label>
-        <label className="text-xs text-indigo-600 cursor-pointer hover:underline">
-          📄 Upload PDF
-          <input type="file" accept={ENV.PDF_ACCEPTED_MIME_TYPE} className="hidden" onChange={handleFile} />
+        <label htmlFor={id} className="block text-sm font-semibold">{label}</label>
+        <label className="focus-within:ring-2 text-sm text-indigo-700 cursor-pointer hover:underline">
+          Upload PDF
+          <input disabled={status?.tone === 'gray'} type="file"  accept={ENV.PDF_ACCEPTED_MIME_TYPE} className="sr-only" aria-label={`Upload PDF for ${label}`} onChange={handleFile} />
         </label>
       </div>
-      <textarea
+      <textarea id={id} readOnly={status?.tone === 'gray'}
         className="textarea"
         rows={rows}
         placeholder={placeholder}
         value={value}
         onChange={e => onChange(e.target.value)}
       />
-      <div className="text-xs text-gray-500 mt-1">
+      <div role="status" className="text-xs text-gray-500 mt-1">
         {status && <span className={TONE_CLASS[status.tone]}>{status.text}</span>}
       </div>
     </div>
