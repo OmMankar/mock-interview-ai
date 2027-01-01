@@ -48,6 +48,9 @@ export function AppStateProvider({ children }) {
   const [configStatus, setConfigStatus] = useState('idle');
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
 
+  const [recentLinks, setRecentLinks] = useState([]);
+  useEffect(() => { setRecentLinks([]); }, [principal?.account_id]);
+
   const [interview, setInterview] = useState(emptyInterview);
 
   // Keep the framework-agnostic speak() voice resolution in sync with config.
@@ -110,6 +113,8 @@ export function AppStateProvider({ children }) {
     interview,
     updateInterview,
     resetInterview,
+    recentLinks,
+    addLink: entry => setRecentLinks(prev => [entry, ...prev]),
   };
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
 }

@@ -1,3 +1,4 @@
+import { SearchField, Button } from '../components/ui/Controls.jsx';
 import { useEffect, useState } from 'react';
 import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { getTranscript } from '../api/client.js';
@@ -43,21 +44,50 @@ export function TranscriptScreen() {
   );
   const checkpoints = data?.checkpoints || [];
 
+  function downloadText() {
+    const text = entries.map(entry => [
+      entry.section + ' · ' + entry.q, entry.question, entry.answer || 'No answer recorded.',
+    ].filter(Boolean).join('\n')).join('\n\n');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'interview-transcript.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  function highlight(text = '') {
+    if (!term) return text;
+    const parts = [];
+    const lower = text.toLowerCase();
+    let from = 0;
+    let at;
+    while ((at = lower.indexOf(term, from)) >= 0) {
+      parts.push(text.slice(from, at), <mark key={at}>{text.slice(at, at + term.length)}</mark>);
+      from = at + term.length;
+    }
+    return [...parts, text.slice(from)];
+  }
+
   return (
     <article className="card p-8 max-w-3xl mx-auto">
       <button className="text-sm font-semibold text-indigo-700 mb-4" onClick={() => navigate(`/results${location.search}`)}>← Back to results</button>
       <h2 className="text-3xl font-bold">Interview transcript</h2>
       <p className="text-slate-600 mt-2 mb-6">{interview.candidateName} · {interview.role}</p>
-      <input aria-label="Search transcript" placeholder="Search questions and answers…" className="input mb-4"
-        type="search" value={query} onChange={event => setQuery(event.target.value)} />
+      <div className="flex flex-wrap gap-3 mb-4">
+        <div className="flex-1 min-w-48">
+          <SearchField label="Search transcript" value={query} onChange={event => setQuery(event.target.value)} />
+        </div>
+        <Button variant="secondary" disabled={!entries.length} onClick={downloadText}>Download text</Button>
+      </div>
       {entries.length > 0 && !matches.length && <p role="status">No matches. Try another word.</p>}
       {data && !entries.length && <p role="status">No transcript entries yet.</p>}
       {matches.map(entry => (
         <section key={entry.q} className="py-5 border-b border-slate-200">
-          <p className="text-sm text-indigo-700 font-semibold mb-2">{entry.section} · {entry.q}</p>
-          {entry.question && <h3 className="font-semibold text-lg">{entry.question}</h3>}
+          <p className="text-sm text-indigo-700 font-semibold mb-2">{highlight(entry.section)} · {entry.q}</p>
+          {entry.question && <h3 className="font-semibold text-lg">{highlight(entry.question)}</h3>}
           <p className="mt-3 ml-4 bg-indigo-50 rounded-xl rounded-br-none p-4 whitespace-pre-wrap leading-relaxed">
-            {entry.answer || 'No answer recorded.'}
+            {highlight(entry.answer || 'No answer recorded.')}
           </p>
         </section>
       ))}

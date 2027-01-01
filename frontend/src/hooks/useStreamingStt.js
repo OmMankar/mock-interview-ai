@@ -15,7 +15,7 @@ const supported = typeof window !== 'undefined'
 ///
 /// Callbacks: `onChunk(arrayBuffer)` per audio frame, `onStart()` when capture
 /// begins, `onStop()` when it ends, `onError(code)` on failure.
-export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
+export function useStreamingStt({ deviceId, onChunk, onStart, onStop, onError } = {}) {
   const ctxRef = useRef(null);
   const streamRef = useRef(null);
   const nodeRef = useRef(null);
@@ -62,7 +62,7 @@ export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
     if (!supported) { onErrorRef.current?.('unsupported'); return; }
     const id = ++captureId.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
       if (id !== captureId.current) {
         stream.getTracks().forEach(track => track.stop());
         return;
@@ -102,7 +102,7 @@ export function useStreamingStt({ onChunk, onStart, onStop, onError } = {}) {
       if (name === 'NotAllowedError' || name === 'SecurityError') onErrorRef.current?.('not-allowed');
       else onErrorRef.current?.('capture-failed');
     }
-  }, [teardown]);
+  }, [teardown, deviceId]);
 
   const toggle = useCallback(() => {
     if (listeningRef.current) stop();

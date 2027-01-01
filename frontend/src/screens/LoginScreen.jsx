@@ -1,3 +1,4 @@
+import { Button } from '../components/ui/Controls.jsx';
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { login } from '../api/client.js';
@@ -44,7 +45,7 @@ export function LoginScreen() {
         <div className="mb-4">
           <label htmlFor="email" className="block text-sm font-semibold mb-2">Email</label>
           <input id="email" name="email"
-            type="email"
+            required spellCheck={false} type="email"
             className="input"
             autoComplete="username"
             value={email}
@@ -54,7 +55,7 @@ export function LoginScreen() {
         <div className="mb-4">
           <label htmlFor="password" className="block text-sm font-semibold mb-2">Password</label>
           <input id="password" name="password"
-            type={visible ? 'text' : 'password'}
+            required type={visible ? 'text' : 'password'}
             className="input"
             autoComplete="current-password"
             value={password}
@@ -64,10 +65,14 @@ export function LoginScreen() {
             {visible ? 'Hide password' : 'Show password'}
           </button>
         </div>
-        <button className="btn-primary w-full" disabled={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</button>
+        <Button className="w-full" busy={busy} type="submit">{busy ? "Signing in…" : "Sign in"}</Button>
       </form>
       {error && <p role="alert" className="text-sm text-red-600 mt-3">{error}</p>}
-      <p className="text-xs text-gray-500 mt-4">
+      <details className="mt-4 text-sm">
+        <summary className="font-medium text-indigo-700">Trouble signing in?</summary>
+        <p className="text-slate-600 mt-2">Use the email address that received your invite. If you’ve forgotten your password, contact your workspace administrator.</p>
+      </details>
+      <p className="text-sm text-gray-600 mt-4">
         Have an invite?{' '}
         <button
           type="button"

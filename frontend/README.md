@@ -123,3 +123,19 @@ Open `http://localhost:4173` in Chrome or Edge.
 3. Open `http://localhost:4173`, sign in with the bootstrapped admin
    account, configure HR settings, create invites or candidate links, and run
    an interview.
+
+## Browser UI checks
+
+Run these commands in the frontend directory after installing dependencies.
+
+```sh
+npx playwright install chromium firefox webkit
+npm run test:ui
+```
+
+The suite starts its own local Vite server, serves synthetic interview state,
+mocks API and WebSocket responses and simulates audio. No backend, AI key or
+physical microphone is required. It checks mobile and desktop layouts in each
+browser engine. The simulated recording and submission check runs in Chromium.
+Set `UI_SCREENSHOTS` to an output directory to save full-page screenshots for
+visual review. The suite checks layout dimensions, not pixel equality.

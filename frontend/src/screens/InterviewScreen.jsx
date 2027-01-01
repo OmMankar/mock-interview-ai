@@ -1,3 +1,5 @@
+import { LiveTranscript } from '../features/interview/LiveTranscript.jsx';
+import { AudioMeter } from '../features/interview/AudioMeter.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAppState } from '../providers/AppStateProvider.jsx';
@@ -46,6 +48,9 @@ export function InterviewScreen() {
   const shortcodeRef = useRef(interview.shortcode);
   const searchRef = useRef(location.search);
 
+  const playback = useRef(null);
+  const meter = useRef(null);
+  const [connected, setConnected] = useState(false);
   const cancelDialog = useRef(null);
   const [phase, setPhase] = useState('interview');
   const [sectionLabel, setSectionLabel] = useState('Section: —');
@@ -79,6 +84,7 @@ export function InterviewScreen() {
   const latestInterimTranscriptRef = useRef('');
 
   const stt = useStreamingStt({
+    deviceId: interview.microphoneId,
     onStart: () => {
       setSubmitEnabled(true);
       setMicStatus('Recording your answer. Submit when you are done.');
@@ -87,6 +93,7 @@ export function InterviewScreen() {
       }
     },
     onChunk: (buffer) => {
+      meter.current?.pcm(buffer);
       if (socketRef.current && !sendBinary(socketRef.current, buffer)) handleSocketClose();
     },
     onStop: () => {
@@ -205,11 +212,16 @@ export function InterviewScreen() {
     const preamble = computePreamble(section, ordinal, candidateNameRef.current, lastSectionRef.current);
     lastSectionRef.current = section;
 
+    playback.current?.abort();
+    const controller = new AbortController();
+    playback.current = controller;
     try {
-      await speak(preamble + msg.text);
-    } finally {
-      setQuestionDictating(false);
+      await speak(preamble + msg.text, controller.signal);
+    } catch {
+      toast.warning('Audio unavailable. Read the question on screen.');
     }
+    if (playback.current !== controller) return;
+    setQuestionDictating(false);
 
     if (!socketRef.current || finalizedRef.current) return;
     questionStartedAtRef.current = Date.now();
@@ -312,6 +324,7 @@ export function InterviewScreen() {
     if (!socketRef.current) return;
     closeSocket(socketRef.current);
     socketRef.current = null;
+    playback.current?.abort();
     clearAnswerTimer();
     stt.stop();
     window.speechSynthesis?.cancel();
@@ -336,7 +349,7 @@ export function InterviewScreen() {
     const socket = openInterviewSocket({
       joinNonce,
       wsPath: interview.wsPath,
-      onOpen: (sock) => { sendMsg(sock, { t: 'hello', client_version: 'web/phase4' }); },
+      onOpen: (sock) => { setConnected(true); sendMsg(sock, { t: 'hello', client_version: 'web/phase4' }); },
       onMessage: handleServerMsg,
       onClose: handleSocketClose,
       onError: (e) => console.error('WS error', e),
@@ -345,6 +358,7 @@ export function InterviewScreen() {
     return () => {
       closeSocket(socketRef.current);
       socketRef.current = null;
+      playback.current?.abort();
       window.speechSynthesis?.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -359,6 +373,7 @@ export function InterviewScreen() {
   }
 
   function submitAnswer({ allowEmpty = false, timeout = false } = {}) {
+    playback.current?.abort();
     // Stop capture first so the backend receives `audio_end` and flushes the
     // final transcript before the `submit` frame is processed.
     stt.stop();
@@ -393,7 +408,8 @@ export function InterviewScreen() {
     if (cancelDialog.current?.open) {
       clearAnswerTimer();
       stt.stop();
-      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      playback.current?.abort();
+      window.speechSynthesis?.cancel();
       closeSocket(socketRef.current);
       socketRef.current = null;
       navigate(`/interview-cancelled${searchRef.current}`, { replace: true });
@@ -448,6 +464,7 @@ export function InterviewScreen() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold">Live interview</h2>
+          <span className="text-sm font-medium text-teal-800" role="status">{connected ? '● Connected' : 'Connecting…'}</span>
           <p className="text-gray-600 text-sm">
             {interview.candidateName} · {interview.role}
           </p>
@@ -463,25 +480,29 @@ export function InterviewScreen() {
         </dialog>
       </div>
 
-      <section className="prompt-panel">
+      <section className="prompt-panel" key={progressText + question}>
         <div className="flex flex-wrap justify-between gap-2 text-sm font-medium">
           <span>{sectionLabel}</span><span>{progressText}</span>
         </div>
         <div className="mt-3 h-1 rounded-full bg-white/20">
           <div className="h-full rounded-full bg-teal-200" style={{ width: `${progressPct}%` }} />
         </div>
-        <h3 className="my-6 text-xl sm:text-3xl font-medium leading-snug">{question || 'Connecting to your interviewer…'}</h3>
+        <h3 aria-live="polite" className="my-6 text-xl sm:text-3xl font-medium leading-snug">{question || 'Connecting to your interviewer…'}</h3>
+        {questionDictating && (
+          <button className="text-sm text-indigo-100 underline underline-offset-4" onClick={() => playback.current?.abort()}>
+            Skip playback and start timer
+          </button>
+        )}
         {showRepeat && (
           <button className="text-sm text-indigo-100 underline underline-offset-4"
-            onClick={() => speak(currentQuestionRef.current)}>Repeat question</button>
+            onClick={() => {
+              playback.current?.abort();
+              playback.current = new AbortController();
+              speak(currentQuestionRef.current, playback.current.signal);
+            }}>Repeat question</button>
         )}
       </section>
-      <section className="card my-4 p-5">
-        <h3 className="font-semibold mb-2">Your live transcript</h3>
-        <p className="leading-relaxed text-slate-600 whitespace-pre-wrap">
-          {live || (recording ? 'Listening…' : 'Your words will appear here as you speak.')}
-        </p>
-      </section>
+      <LiveTranscript key={progressText + question} live={live} recording={recording} />
       <div className="studio-controls">
         <div className={`time-track ${endingSoon ? 'urgent' : ''}`} aria-hidden="true">
           <div style={{width: `${timerPercent}%`}} />
@@ -490,11 +511,9 @@ export function InterviewScreen() {
           <span role="timer" className={`tabular-nums font-bold text-xl ${endingSoon ? 'text-red-700' : ''}`}>
             {timerValue} <span className="text-sm font-normal">left</span>
           </span>
-          {recording && <div className="h-10 flex items-center" aria-hidden="true">
-            {[0,1,2,3,4].map(i => <div key={i} className="wave-bar" />)}
-          </div>}
+          {recording && <AudioMeter ref={meter} />}
           {readyToAnswer
-            ? <button className="btn-primary" onClick={() => { window.speechSynthesis?.cancel(); handleMicToggle(); }}>Start recording</button>
+            ? <button className="btn-primary" onClick={() => { playback.current?.abort(); handleMicToggle(); }}>Start recording</button>
             : <button className="btn-primary" disabled={!submitEnabled || answerSubmitted} onClick={handleSubmit}>
                 {answerSubmitted ? 'Submitting…' : endingSoon ? 'Submit now' : 'Submit answer'}
               </button>}

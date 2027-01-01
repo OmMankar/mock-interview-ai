@@ -1,3 +1,5 @@
+import { WorkspaceNav } from './layout/WorkspaceNav.jsx';
+import { Button } from './ui/Controls.jsx';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider.jsx';
 import { logout } from '../api/client.js';
@@ -5,12 +7,11 @@ import { logout } from '../api/client.js';
 /// Page chrome: the title header + auth nav, wrapped around every screen.
 /// When unauthenticated, no auth buttons render (matches `renderAuthChrome`).
 export function AppShell({ children }) {
-  const { isAuthenticated, principal, hasRole } = useAuth();
+  const { isAuthenticated, principal } = useAuth();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const params = new URLSearchParams(search);
   const home = pathname === '/' && !['session', 'invite', 'accept_invite', 'token'].some(key => params.get(key));
-  const showInvitesButton = hasRole(['admin', 'super_admin']);
 
   async function handleLogout() {
     try { await logout(); } catch { /* logout() clears the session in its finally */ }
@@ -37,26 +38,27 @@ export function AppShell({ children }) {
             </nav>
           )}
           {workspace && (
-            <nav className="flex flex-wrap items-center gap-4 text-sm font-medium" aria-label="Workspace">
-              <NavLink to="/setup">Interviews</NavLink>
-              {showInvitesButton && <NavLink to="/invites">Invites</NavLink>}
+            <div className="flex items-center gap-3 text-sm">
               <span className="text-slate-600">{principal?.display_name || principal?.account_id}</span>
-              <button className="btn-secondary" onClick={handleLogout}>Sign out</button>
-            </nav>
+              <Button variant="secondary" onClick={handleLogout}>Sign out</Button>
+            </div>
           )}
         </div>
       </header>
-      <main id="main" tabIndex={-1} className={home ? 'landing' : 'max-w-5xl mx-auto py-6 sm:py-10 px-4'}>
-        {account ? <div className="account-layout">
-          <section className="prompt-panel">
-            <img src="/interview.svg" alt="" width="50" height="50" />
-            <h2 className="text-3xl font-bold mt-6">Your interview workspace</h2>
-            <p className="mt-4 leading-relaxed text-indigo-100">Set up questions, create personal invitations and choose where to send interview reports.</p>
-            <NavLink className="inline-block mt-6 text-teal-200 underline" to="/">Joining as a candidate?</NavLink>
-          </section>
-          {children}
-        </div> : children}
-      </main>
+      <div className={workspace ? 'workspace-layout' : undefined}>
+        {workspace && <WorkspaceNav />}
+        <main id="main" tabIndex={-1} className={home ? 'landing' : workspace ? 'workspace-body' : 'max-w-5xl mx-auto py-6 sm:py-10 px-4'}>
+          {account ? <div className="account-layout">
+            <section className="prompt-panel">
+              <img src="/interview.svg" alt="" width="50" height="50" />
+              <h2 className="text-3xl font-bold mt-6">Your interview workspace</h2>
+              <p className="mt-4 leading-relaxed text-indigo-100">Set up questions, create personal invitations and choose where to send interview reports.</p>
+              <NavLink className="inline-block mt-6 text-teal-200 underline" to="/">Joining as a candidate?</NavLink>
+            </section>
+            {children}
+          </div> : children}
+        </main>
+      </div>
     </>
   );
 }

@@ -123,8 +123,10 @@ export function App() {
               <Route path="/" element={<Boot />} />
               <Route path="/login" element={<LoginScreen />} />
               <Route path="/accept-invite" element={<AcceptInviteScreen />} />
-              <Route path="/setup" element={<RequireAuth><SetupScreen /></RequireAuth>} />
-              <Route path="/invites" element={<RequireAdmin><AdminInvitesScreen /></RequireAdmin>} />
+              <Route element={<RequireAuth><SetupScreen /></RequireAuth>}>
+                <Route path="/setup" element={null} />
+                <Route path="/invites" element={<RequireAdmin><AdminInvitesScreen /></RequireAdmin>} />
+              </Route>
               <Route path="/welcome" element={<RequireCandidateLink><CandidateWelcomeScreen /></RequireCandidateLink>} />
               <Route path="/interview" element={<RequireCandidateLink><InterviewScreen /></RequireCandidateLink>} />
               <Route path="/interview-cancelled" element={<RequireCandidateLink><InterviewCancelledScreen /></RequireCandidateLink>} />

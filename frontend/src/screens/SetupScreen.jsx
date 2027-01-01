@@ -1,14 +1,7 @@
-import { useState } from 'react';
-import { useAppState } from '../providers/AppStateProvider.jsx';
-import { Tabs } from '../components/Tabs.jsx';
+import { Outlet, useLocation, useSearchParams } from 'react-router-dom';
+import { WorkspaceOverview } from '../components/WorkspaceOverview.jsx';
 import { GenerateLinkTab } from '../components/GenerateLinkTab.jsx';
 import { HrConfigTab } from '../components/HrConfigTab.jsx';
-
-const TABS = [
-  { id: 'link', label: 'Candidate link' },
-  { id: 'config', label: 'HR configuration' },
-  { id: 'help', label: 'Help' },
-];
 
 function HelpTab() {
   const topics = [
@@ -32,26 +25,18 @@ function HelpTab() {
 }
 
 export function SetupScreen() {
-  const { config, configStatus, hasSavedConfig } = useAppState();
-  const [active, setActive] = useState('link');
+  const team = useLocation().pathname === '/invites';
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view');
+  const active = ['link', 'config', 'help'].includes(view) ? view : 'overview';
 
   return (
     <div>
-      <div className="workspace-summary">
-        <h2 className="text-2xl font-bold">Interview workspace</h2>
-        {hasSavedConfig ? (
-          <dl>
-            <div><dt>Technical</dt><dd>{config.techCount} questions</dd></div>
-            <div><dt>Behavioral</dt><dd>{config.nonTechCount} sections</dd></div>
-            <div><dt>Time per answer</dt><dd>{Math.ceil(config.answerTimeLimitMs / 1000)} sec</dd></div>
-            <div><dt>Passing score</dt><dd>{config.passThreshold}%</dd></div>
-          </dl>
-        ) : <p className="mt-2 text-indigo-100">{configStatus === 'loading' ? 'Loading interview settings…' : 'Set up your interview settings once and reuse them for each candidate.'}</p>}
-      </div>
-      <div className="card p-8">
-        <Tabs tabs={TABS} active={active} onChange={setActive} />
+      {team && <Outlet />}
+      {!team && active === 'overview' && <WorkspaceOverview />}
+      <div className="card p-8" hidden={team || active === 'overview'}>
         <div hidden={active !== 'link'}>
-          <GenerateLinkTab onConfigure={() => setActive('config')} />
+          <GenerateLinkTab onConfigure={() => setParams({ view: 'config' })} />
         </div>
         <div hidden={active !== 'config'}>
           <HrConfigTab />

@@ -151,3 +151,10 @@ details > summary { cursor: pointer; }
 .score-row progress::-webkit-progress-bar { background: #e2e8f0; }
 .score-row progress::-webkit-progress-value { background: var(--accent); border-radius: 1rem; }
 .score-row progress::-moz-progress-bar { background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .studio .prompt-panel, .workspace-summary { animation: panel-in .2s ease-out; }
+  @keyframes panel-in {
+    from { opacity: .6; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}

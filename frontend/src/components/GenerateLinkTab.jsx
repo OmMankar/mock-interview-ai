@@ -1,3 +1,4 @@
+import { useUnsavedWarning } from '../hooks/useUnsavedWarning.js';
 import { useRef, useState } from 'react';
 import { useAppState } from '../providers/AppStateProvider.jsx';
 import { useToast } from '../providers/ToastProvider.jsx';
@@ -29,7 +30,7 @@ function validateDocumentText(text, label, minWords) {
 }
 
 export function GenerateLinkTab({ onConfigure }) {
-  const { config, configStatus, hasSavedConfig } = useAppState();
+  const { addLink, config, configStatus, hasSavedConfig } = useAppState();
   const toast = useToast();
   const configLoading = configStatus === 'loading' || configStatus === 'idle';
   const [step, setStep] = useState(0);
@@ -46,6 +47,8 @@ export function GenerateLinkTab({ onConfigure }) {
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [copyLabel, setCopyLabel] = useState('Copy link');
+
+  useUnsavedWarning(Boolean(name || role || jd || resume) && info?.tone !== 'green');
 
   function editField(setValue, value) {
     setError('');
@@ -101,6 +104,7 @@ export function GenerateLinkTab({ onConfigure }) {
         resume_text: res,
         include_intro: true,
       });
+      addLink({ name: n, role: r, share_url: created.share_url, expires_at: created.expires_at, shortcode: created.shortcode });
       setLinkValue(created.share_url);
       setInfo({ tone: 'green', shortcode: created.shortcode, expiresAt: created.expires_at });
     } catch (e) {
@@ -133,7 +137,9 @@ export function GenerateLinkTab({ onConfigure }) {
       <ol className="wizard-steps">
         {['Candidate', 'Documents', 'Review'].map((title, index) => (
           <li key={title} aria-current={step === index ? 'step' : undefined}>
-            <span>{index < step ? '✓' : index + 1}</span>{title}
+            <button type="button" disabled={index >= step || busy || reading > 0 || (showBox && info?.tone === 'green')} onClick={() => goTo(index)}>
+              <span>{index < step ? '✓' : index + 1}</span>{title}
+            </button>
           </li>
         ))}
       </ol>
@@ -209,6 +215,7 @@ export function GenerateLinkTab({ onConfigure }) {
             <input aria-label="Candidate interview link" ref={linkRef} className="input bg-white text-xs" readOnly value={linkValue} />
             <button className="btn-secondary whitespace-nowrap" onClick={handleCopy}>{copyLabel}</button>
           </div>
+          <a className="inline-block text-sm font-semibold underline mb-2" href={`mailto:?subject=Interview%20invitation&body=${encodeURIComponent('Your interview link: ' + linkValue)}`}>Open email draft</a>
           <p className="text-sm text-green-900">
             Expires {new Date(info.expiresAt).toLocaleString()} · Code <code>{info.shortcode}</code>
           </p>

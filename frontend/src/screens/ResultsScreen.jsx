@@ -1,3 +1,5 @@
+import { ScoreRing } from '../features/results/ScoreRing.jsx';
+import { QuestionReview } from '../features/results/QuestionReview.jsx';
 import { useState } from 'react';
 import { Link, useLocation, Navigate } from 'react-router-dom';
 import { ENV, envNumber } from '../app/env.js';
@@ -20,8 +22,6 @@ export function ResultsScreen() {
         ? ENV.RESULT_WARNING_COLOR
         : ENV.RESULT_FAIL_COLOR);
   const radius = envNumber('RESULT_RING_RADIUS');
-  const circ = 2 * Math.PI * radius;
-  const offset = circ - (r.overall_percentage / 100) * circ;
   const pdfReady = Boolean(interview.reportPdfUrl);
   const pdfError = interview.reportPdfError;
 
@@ -49,17 +49,7 @@ export function ResultsScreen() {
   return (
     <div className="card p-8">
       <div className="report-overview">
-        <div className="relative w-fit">
-          <svg width="180" height="180" className="score-ring" aria-hidden="true">
-            <circle cx="90" cy="90" r={radius} stroke="#e5e7eb" strokeWidth="14" fill="none" />
-            <circle cx="90" cy="90" r={radius} stroke={ringColor} strokeWidth="14" fill="none"
-              strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round" />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <strong className="text-4xl">{Math.round(r.overall_percentage)}%</strong>
-            <span className="text-sm text-slate-600">Overall score</span>
-          </div>
-        </div>
+        <ScoreRing radius={radius} color={ringColor} value={r.overall_percentage} />
         <div>
           <h2 className="text-3xl font-bold">Interview feedback</h2>
           <p className="text-slate-600 mt-1">{interview.candidateName} · {interview.role}</p>
@@ -88,24 +78,7 @@ export function ResultsScreen() {
         ))}
       </div>
 
-      <details className="mb-6 bg-gray-50 rounded-lg p-4">
-        <summary className="font-semibold cursor-pointer">Review individual answers</summary>
-        <div className="mt-4 space-y-3">
-          {(r.per_question || []).map((pq, i) => (
-            <div key={i} className="bg-white rounded-lg p-3 border border-gray-200">
-              <div className="flex justify-between items-start mb-1">
-                <span className="text-xs uppercase font-bold text-gray-500">{pq.section} • Q{pq.q}</span>
-                <span className={`text-sm font-bold ${pq.score == null ? 'text-slate-600' : pq.score >= 85 ? 'text-green-600' : pq.score >= 65 ? 'text-amber-600' : 'text-red-600'}`}>
-                  {pq.score == null ? 'Unscored' : Math.round(pq.score) + '%'}
-                </span>
-              </div>
-              <div className="text-sm font-medium mb-1">{pq.question || ''}</div>
-              <p className="text-sm text-slate-600 my-2">{pq.answer || 'No answer recorded.'}</p>
-              {pq.feedback && <p className="text-sm text-indigo-900"><strong>Feedback</strong> · {pq.feedback}</p>}
-            </div>
-          ))}
-        </div>
-      </details>
+      <QuestionReview questions={r.per_question || []} />
 
       <div className="flex flex-wrap gap-3 justify-center">
         <button className="btn-primary" disabled={!pdfReady || downloading} onClick={handleDownload}>

@@ -19,6 +19,7 @@ export function AcceptInviteScreen() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [visible, setVisible] = useState(false);
   const [success, setSuccess] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -75,7 +76,7 @@ export function AcceptInviteScreen() {
         <div className="mb-4">
           <label htmlFor="newPassword" className="block text-sm font-semibold mb-2">New Password</label>
           <input id="newPassword" name="newPassword"
-            type="password"
+            type={visible ? 'text' : 'password'} required
             className="input"
             autoComplete="new-password"
             value={password}
@@ -87,7 +88,7 @@ export function AcceptInviteScreen() {
         <div className="mb-4">
           <label htmlFor="confirmPassword" className="block text-sm font-semibold mb-2">Confirm Password</label>
           <input id="confirmPassword" name="confirmPassword"
-            type="password"
+            type={visible ? 'text' : 'password'} required
             className="input"
             autoComplete="new-password"
             value={confirmPassword}
@@ -97,6 +98,9 @@ export function AcceptInviteScreen() {
             {password === confirmPassword ? 'Passwords match' : 'Passwords do not match yet'}
           </p>}
         </div>
+        <label className="mb-4 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={visible} onChange={e => setVisible(e.target.checked)} /> Show passwords
+        </label>
         <button className="btn-primary w-full" disabled={busy || success} type="submit">{busy ? "Setting up…" : "Accept invite"}</button>
       </form>
       {error && <p role="alert" className="text-sm text-red-600 mt-3">{error}</p>}

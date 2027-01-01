@@ -1,3 +1,4 @@
+import { useUnsavedWarning } from '../hooks/useUnsavedWarning.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppState } from '../providers/AppStateProvider.jsx';
 import { useToast } from '../providers/ToastProvider.jsx';
@@ -46,6 +47,10 @@ export function HrConfigTab() {
   const [renamingSection, setRenamingSection] = useState('');
   const [saveStatus, setSaveStatus] = useState(false);
   const [addStatus, setAddStatus] = useState(false);
+
+  const dirty = editorVisible && (bankText !== config.nonTechBank ||
+    Object.keys(form).some(key => String(form[key]) !== String(config[key])));
+  useUnsavedWarning(dirty);
 
   // Focus the active section's question editor when it opens.
   useEffect(() => {
@@ -468,7 +473,7 @@ export function HrConfigTab() {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="settings-actions flex flex-wrap items-center gap-3">
             <button
               className="btn-primary"
               onClick={handleSave}

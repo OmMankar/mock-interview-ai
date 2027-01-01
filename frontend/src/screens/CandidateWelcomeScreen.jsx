@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { AudioMeter } from '../features/interview/AudioMeter.jsx';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAppState } from '../providers/AppStateProvider.jsx';
 import { useToast } from '../providers/ToastProvider.jsx';
@@ -31,8 +32,20 @@ function statusLabel(status) {
 
 function PreInterviewCheckPanel({ shortcode, onStart }) {
   const { updateInterview } = useAppState();
-  const [checks, setChecks] = useState(initialChecks);
   const [running, setRunning] = useState(false);
+  const meter = useRef(null);
+  const [consent, setConsent] = useState(false);
+  const [deviceId, setDeviceId] = useState('');
+  const [devices, setDevices] = useState([]);
+  useEffect(() => {
+    if (running || !navigator.mediaDevices?.enumerateDevices) return;
+    let active = true;
+    navigator.mediaDevices.enumerateDevices().then(items => {
+      if (active) setDevices(items.filter(d => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default'));
+    }).catch(() => { /* The system default remains available. */ });
+    return () => { active = false; };
+  }, [running]);
+  const [checks, setChecks] = useState(initialChecks);
   const [starting, setStarting] = useState(false);
   const [incompatNotice, setIncompatNotice] = useState('');
   const [confirmingCheckId, setConfirmingCheckId] = useState('');
@@ -76,6 +89,8 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
     try {
       const result = await check.run({
         shortcode,
+        deviceId,
+        onLevel: value => meter.current?.level(value),
         onProgress: detail => patchCheck(check.id, { detail }),
       });
       if (result.needsConfirmation) {
@@ -169,7 +184,7 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
   async function handleStartClick() {
     setStarting(true);
     try {
-      await onStart();
+      await onStart(deviceId);
     } finally {
       setStarting(false);
     }
@@ -187,6 +202,13 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
         </button>
       </div>
 
+      {devices.length > 0 && <label className="block text-sm mb-4">Microphone
+        <select className="input mt-1" disabled={running || starting} value={deviceId}
+          onChange={event => { setDeviceId(event.target.value); setChecks(initialChecks); }}>
+          <option value="">System default</option>
+          {devices.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || 'Microphone ' + (i + 1)}</option>)}
+        </select>
+      </label>}
       {incompatNotice && (
         <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           {incompatNotice}
@@ -203,6 +225,7 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
                 <span className="text-xs uppercase text-gray-500">{statusLabel(check.status)}</span>
               </div>
               {check.status !== 'idle' && <p className="text-sm text-gray-600 mt-1">{check.detail}</p>}
+              {check.id === 'microphone' && check.status === 'running' && <AudioMeter ref={meter} />}
               {confirmingCheckId === check.id && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button className="btn-primary text-sm" onClick={() => resolveConfirmation(true)}>
@@ -227,9 +250,13 @@ function PreInterviewCheckPanel({ shortcode, onStart }) {
         ))}
       </div>
 
+      <label className="mt-4 flex items-start gap-3 text-sm">
+        <input className="mt-1 size-4 shrink-0" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
+        I agree to have my spoken answers transcribed and evaluated for this interview.
+      </label>
       <button
         className="btn-primary w-full text-lg mt-5"
-        disabled={!allPassed || running || starting}
+        disabled={!consent || !allPassed || running || starting}
         onClick={handleStartClick}
       >
         {starting ? 'Starting…' : 'Start interview'}
@@ -272,10 +299,11 @@ export function CandidateWelcomeScreen() {
 
   // Mint the single-use join nonce only now that the candidate is actually
   // starting — a failed pre-interview check never consumes the link.
-  async function handleStart() {
+  async function handleStart(deviceId) {
     try {
       const nonceInfo = await issueJoinNonce(interview.shortcode);
       updateInterview({
+        microphoneId: deviceId,
         joinNonce: nonceInfo.join_nonce,
         wsPath: nonceInfo.ws_path || '/v1/ws/interview',
         answerTimeLimitMs: Number(nonceInfo.answer_time_limit_ms) || interview.answerTimeLimitMs,

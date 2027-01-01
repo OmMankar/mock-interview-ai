@@ -1,0 +1,14 @@
+:root {
+  --accent: #4338ca;
+  --accent-hover: #3730a3;
+  --canvas: #fafaf7;
+  --ink: #191b3f;
+  --surface: #fff;
+  --line: #dce2ec;
+  --muted: #53566a;
+  --highlight: #88e6cd;
+  --danger: #b91c1c;
+  --radius-control: 10px;
+  --radius-panel: 16px;
+  --shadow-panel: 0 4px 14px #17255408;
+}

@@ -46,7 +46,7 @@ function checkBrowser() {
   };
 }
 
-async function measureMicrophoneLevel(stream, onProgress) {
+async function measureMicrophoneLevel(stream, onProgress, onLevel) {
   const AudioContextApi = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextApi) {
     return { ok: false, detail: 'Web Audio is not available for the microphone level test.' };
@@ -74,7 +74,9 @@ async function measureMicrophoneLevel(stream, onProgress) {
         const centered = (value - 128) / 128;
         sumSquares += centered * centered;
       }
-      maxRms = Math.max(maxRms, Math.sqrt(sumSquares / samples.length));
+      const rms = Math.sqrt(sumSquares / samples.length);
+      onLevel?.(rms);
+      maxRms = Math.max(maxRms, rms);
       await new Promise(resolve => requestAnimationFrame(resolve));
     }
 
@@ -105,17 +107,17 @@ async function measureMicrophoneLevel(stream, onProgress) {
   }
 }
 
-async function checkMicrophone({ onProgress } = {}) {
+async function checkMicrophone({ onProgress, onLevel, deviceId } = {}) {
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
     const audioTracks = stream.getAudioTracks();
     if (audioTracks.length === 0) {
       return { ok: false, detail: 'No microphone track was provided by the browser.' };
     }
     // Must await: the finally below stops the stream tracks, so returning the
     // unawaited promise would kill the mic before measurement runs.
-    return await measureMicrophoneLevel(stream, onProgress);
+    return await measureMicrophoneLevel(stream, onProgress, onLevel);
   } catch (e) {
     const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
     return {

@@ -12,7 +12,8 @@
     "graphify:update": "graphify update .",
     "check": "npm run check:js && npm run check:imports",
     "check:js": "for f in $(find src -name '*.js' | sort; find scripts -name '*.cjs' | sort); do node --check \"$f\" || exit 1; done",
-    "check:imports": "node scripts/check-imports.cjs"
+    "check:imports": "node scripts/check-imports.cjs",
+    "test:ui": "node scripts/ui-check.mjs"
   },
   "keywords": [
     "mock-interview",
@@ -27,6 +28,7 @@
     "node": ">=18"
   },
   "devDependencies": {
+    "playwright": "^1.66.1",
     "vite": "^8.0.12"
   },
   "dependencies": {

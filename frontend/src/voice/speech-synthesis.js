@@ -5,9 +5,10 @@ export function testVoice() {
   speak("Hello! This is how I'll sound during the interview. Let's get started when you're ready.");
 }
 
-export async function speak(text) {
+export async function speak(text, signal) {
   if (!('speechSynthesis' in window)) return;
   await ensureVoicesLoaded();
+  if (signal?.aborted) return;
   return new Promise((resolve) => {
     speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
@@ -22,8 +23,17 @@ export async function speak(text) {
     }
     utter.rate = envNumber('SPEECH_SYNTHESIS_RATE');
     utter.pitch = envNumber('SPEECH_SYNTHESIS_PITCH');
-    utter.onend = resolve;
-    utter.onerror = resolve;
+    function finish() {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    }
+    function stop() {
+      speechSynthesis.cancel();
+      finish();
+    }
+    signal?.addEventListener('abort', stop, { once: true });
+    utter.onend = finish;
+    utter.onerror = finish;
     speechSynthesis.speak(utter);
   });
 }

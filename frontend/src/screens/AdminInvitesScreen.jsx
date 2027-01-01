@@ -1,3 +1,4 @@
+import { Button, ConfirmDialog, SearchField, Skeleton } from '../components/ui/Controls.jsx';
 import { useEffect, useRef, useState } from 'react';
 import {
   createInvite,
@@ -75,6 +76,10 @@ export function AdminInvitesScreen() {
   const [busy, setBusy] = useState(false);
   const [actionBusy, setActionBusy] = useState('');
   const [filter, setFilter] = useState('all');
+  const [selected, setSelected] = useState(null);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('recent');
+  const [page, setPage] = useState(1);
   const [invites, setInvites] = useState([]);
   const [loadingInvites, setLoadingInvites] = useState(false);
 
@@ -168,8 +173,7 @@ export function AdminInvitesScreen() {
   }
 
   async function handleDisable(invite) {
-    const confirmed = window.confirm(`Disable ${invite.email}? They will no longer be able to log in.`);
-    if (!confirmed) return;
+    setSelected(null);
     await runAction(`disable:${invite.account_id}`, async () => {
       await disableAccount(invite.account_id);
       return `${invite.email} disabled.`;
@@ -177,12 +181,23 @@ export function AdminInvitesScreen() {
   }
 
   async function changeFilter(nextFilter) {
+    setPage(1);
     setFilter(nextFilter);
     await refreshInvites(nextFilter);
   }
 
+  const matching = invites.filter(invite => [invite.email, invite.display_name, invite.role]
+    .some(text => text?.toLowerCase().includes(query.trim().toLowerCase())));
+  if (sort === 'name') matching.sort((a,b) => (a.display_name || a.email).localeCompare(b.display_name || b.email));
+  const pages = Math.max(1, Math.ceil(matching.length / 10));
+  const current = Math.min(page, pages);
+  const rows = matching.slice((current - 1) * 10, current * 10);
+
   return (
     <div className="space-y-6">
+      {selected && <ConfirmDialog title="Disable account?" action="Disable account" onConfirm={() => handleDisable(selected)} onCancel={() => setSelected(null)}>
+        {selected.email} will no longer be able to sign in.
+      </ConfirmDialog>}
       <div className="card p-8">
         <div className="flex items-start justify-between gap-4 mb-6">
           <div>
@@ -256,6 +271,12 @@ export function AdminInvitesScreen() {
           </div>
         </div>
 
+        <div className="grid sm:grid-cols-[1fr_auto] gap-3 mb-4">
+          <SearchField label="Search name, email or role" value={query} onChange={e => { setPage(1); setQuery(e.target.value); }} />
+          <select className="input" aria-label="Sort invites" value={sort} onChange={e => { setPage(1); setSort(e.target.value); }}>
+            <option value="recent">Default order</option><option value="name">Name A–Z</option>
+          </select>
+        </div>
         <div className="overflow-x-auto">
           <table className="invite-table min-w-full text-sm">
             <thead>
@@ -270,12 +291,12 @@ export function AdminInvitesScreen() {
             </thead>
             <tbody>
               {loadingInvites && (
-                <tr><td colSpan="6" className="py-6 text-center text-gray-500">Loading invites...</td></tr>
+                <tr><td colSpan="6" className="py-6 text-center text-gray-500"><Skeleton label="Loading invites" /></td></tr>
               )}
-              {!loadingInvites && invites.length === 0 && (
+              {!loadingInvites && matching.length === 0 && (
                 <tr><td colSpan="6" className="py-6 text-center text-gray-500">No invites found.</td></tr>
               )}
-              {!loadingInvites && invites.map(invite => {
+              {!loadingInvites && rows.map(invite => {
                 const manageAllowed = canManage(invite);
                 const isOwnAccount = invite.account_id === principal?.account_id;
                 return (
@@ -343,7 +364,7 @@ export function AdminInvitesScreen() {
                           <button
                             className="btn-danger text-xs px-3 py-2"
                             disabled={Boolean(actionBusy)}
-                            onClick={() => handleDisable(invite)}
+                            onClick={() => setSelected(invite)}
                           >
                             {actionBusy === `disable:${invite.account_id}` ? 'Disabling...' : 'Disable account'}
                           </button>
@@ -357,6 +378,11 @@ export function AdminInvitesScreen() {
             </tbody>
           </table>
         </div>
+        {pages > 1 && <div className="mt-4 flex flex-wrap gap-3 items-center justify-between">
+          <Button variant="secondary" disabled={current === 1} onClick={() => setPage(current - 1)}>Previous</Button>
+          <span role="status">{current} of {pages}</span>
+          <Button variant="secondary" disabled={current === pages} onClick={() => setPage(current + 1)}>Next</Button>
+        </div>}
       </div>
     </div>
   );
